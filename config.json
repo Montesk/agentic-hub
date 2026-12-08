@@ -1,0 +1,13 @@
+{
+  "$schema": "./config.schema.json",
+  "schemaVersion": 1,
+  "name": "agentic-hub",
+  "repository": "https://github.com/Montesk/agentic-hub",
+  "defaultRulesPriority": "project-wins-on-conflict",
+  "communication": {
+    "type": "fs",
+    "chatsDir": "chats",
+    "parkingDir": "parking",
+    "dropsDir": "secrets/drops"
+  }
+}
