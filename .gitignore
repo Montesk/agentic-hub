@@ -1,0 +1,12 @@
+secrets/
+tmp/
+*.pem
+*.key
+.idea/
+
+# Rust build output, and downloaded third-party files (xray.exe, wintun.dll)
+/target/
+/bin/
+*.iml
+# Local configs with the paths of the local machine: config.<project>.<env>.json (see README)
+/config.*.*.json
