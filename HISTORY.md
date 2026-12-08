@@ -1,5 +1,10 @@
 # History
 
+## 2026-12-08 — Session delivery
+
+Two sessions in a single project exchanged messages through the same mechanism used for multi-project
+discussions. Each session can read the other session's replies.
+
 ## 2026-12-08 — Chat format transition
 
 The chat list reports files it cannot parse. Start a new topic for the current format and preserve older

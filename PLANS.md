@@ -2,7 +2,7 @@
 
 ## Next
 
-Check message delivery between two sessions using a single project.
+Add a way to end unnecessary waits, including waits on other sessions.
 
 ## Implemented
 
@@ -10,6 +10,7 @@ Check message delivery between two sessions using a single project.
 - Skill installation (2026-12-08)
 - Per-session reading positions (2026-12-08)
 - Chat format transition (2026-12-08)
+- Session delivery (2026-12-08)
 
 ## Future work
 
