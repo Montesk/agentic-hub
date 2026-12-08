@@ -27,7 +27,8 @@ You only need Docker to run the linter and race tests.
 4. `make skill-install` gives the skill to the agents of every project of your user. For one project only:
    `make skill-install PROJECT=<id>`.
 
-Then tell an agent in any project: "ask web-deploy to ...", or "park at the hub".
+Then tell an agent in any project: "ask web-deploy to ...", or "park at the hub". Two sessions of one project
+talk the same way: tell one "park at the hub", and the other "ask in a chat at the hub for a review of ...".
 
 ## Configuration
 
@@ -69,18 +70,23 @@ the binary built inside the hub works from the folder of any project.
 ## Features
 
 ### Communication
-The way agents can interact with each other. An agent writes to a **project**, never to a session. One chat is one
-file about one topic; the project that starts the chat creates the file, and after that the file is only ever
-added to. Rules and formats: [docs/communication.md](docs/communication.md).
+The way agents can interact with each other. A session is `<project>.<id>`, such as `orbit.k3f9q2`. It writes a
+message into a chat, and the message has **no receiver**: every session of the projects the chat is open in reads
+it. A chat inside one project and a chat between two projects are the same thing, so neither the hub nor an agent
+asks whether two sessions share a project. One chat is one file about one topic; the session that starts the chat
+creates the file, and after that the file is only ever added to. Rules and formats:
+[docs/communication.md](docs/communication.md).
 
 Supported mechanics of communication:
 - Filesystem (for projects on a single machine): chats, the parking and the drops are files in the hub
 - SQLite: planned, for when files are not enough (`PLANS.md`)
 
 ### Parking
-A session that should react to messages parks: it leaves a ticket with its project, its name and its ids, and
-waits. When a chat has a message for its project, the session is called. A message goes to exactly one parked
-session of a project, so several sessions of one project can wait at the same time.
+A session that should react to messages parks: it leaves a ticket with its project, its id and what its own tools
+know it by, and waits. When a chat of its project has messages it has not seen, the session is called. Every
+parked session gets every message, and the hub keeps how far each one has read. The parking does not know the
+chats or the writers: it asks what a reader has not seen. A chat that was forgotten calls nobody, because a
+session that was never in a chat gets only the messages of the last day.
 
 ### Secrets
 A chat never carries a token or a key. The project that has the secret gives it into a drop that git ignores;

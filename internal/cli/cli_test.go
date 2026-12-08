@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/Montesk/agentic-hub/internal/config"
+	"github.com/Montesk/agentic-hub/internal/party"
 )
 
 const (
@@ -22,7 +24,7 @@ const (
   "communication": {"type": "fs", "chatsDir": "chats", "parkingDir": "parking", "dropsDir": "secrets/drops"}
 }`
 	localFile  = "config.hub.dev.json"
-	deployChat = "2026-12-08-orbit-to-web-deploy-staging-deploy"
+	deployChat = "2026-12-08-orbit+web-deploy-staging-deploy"
 	secret     = "s3cr3t-value-of-the-token"
 )
 
@@ -149,10 +151,11 @@ func (t *cliSuite) fails(args ...string) string {
 	return errOut
 }
 
-// ask opens the chat most tests work with: orbit asks web-deploy for a staging deploy.
+// ask opens the chat most tests work with: the session p1 of orbit asks for a staging deploy, in a chat that is
+// also open in web-deploy.
 func (t *cliSuite) ask() string {
-	return t.ok("chat", "open", "--from", "orbit", "--to", "web-deploy", "--topic", "staging-deploy",
-		"--session", "orbit-12", "-m", "Please deploy 0.9.3 to staging.")
+	return t.ok("chat", "open", "--project", "orbit", "--id", "p1", "--with", "web-deploy", "--topic", "staging-deploy",
+		"-m", "Please deploy 0.9.3 to staging.")
 }
 
 // --- the configuration and the projects
@@ -288,24 +291,77 @@ func (t *cliSuite) TestTheEnvironmentPicksTheLocalFile() {
 
 // --- the chats
 
-func (t *cliSuite) TestAChatBetweenTwoProjects() {
+func (t *cliSuite) TestAChatOpenInTwoProjects() {
 	out := t.ask()
-	t.Contains(out, "opened: "+deployChat)
+	t.Contains(out, "opened: "+deployChat+"\n")
 	t.Contains(out, filepath.Join(t.home, "chats", deployChat+".md"))
-	t.Contains(out, "web-deploy: no session is parked, so the message waits in the chat")
+	t.Contains(out, "as:     orbit.p1\n")
+	t.Contains(out, "no session is parked for this chat, so the message waits in it")
 
 	t.now = t.now.Add(25 * time.Minute)
-	out = t.ok("chat", "say", deployChat, "--from", "web-deploy", "-m", "Done: staging runs 0.9.3.")
-	t.Contains(out, "added to: "+deployChat)
-	t.Contains(out, "orbit: no session is parked")
+	out = t.ok("chat", "say", deployChat, "--project", "web-deploy", "--id", "e1", "-m", "Done: staging runs 0.9.3.")
+	t.Contains(out, "added to: "+deployChat+"\n")
+	t.Contains(out, "as:       web-deploy.e1\n")
+	t.Contains(out, "no session is parked for this chat")
 
 	t.Regexp(`CHAT\s+MESSAGES\s+LAST\s+BY`, t.ok("chat", "list"))
-	t.Regexp(deployChat+`\s+2\s+2026-12-08 22:05\s+web-deploy`, t.ok("chat", "list", "--for", "orbit"))
+	t.Regexp(regexp.QuoteMeta(deployChat)+`\s+2\s+2026-12-08 22:05\s+web-deploy\.e1`, t.ok("chat", "list", "--for", "orbit"))
 
 	text := t.ok("chat", "read", deployChat)
 	t.Equal(t.read(filepath.Join(t.home, "chats", deployChat+".md")), text, "read prints the file as it is")
-	t.Contains(text, "## 2026-12-08T21:40:12+03:00 | orbit | session orbit-12\n\nPlease deploy 0.9.3 to staging.\n")
-	t.Contains(text, "## 2026-12-08T22:05:12+03:00 | web-deploy\n\nDone: staging runs 0.9.3.\n")
+	t.Contains(text, "\nprojects: orbit, web-deploy\n")
+	t.Contains(text, "## 2026-12-08T21:40:12+03:00 | orbit.p1\n\nPlease deploy 0.9.3 to staging.\n")
+	t.Contains(text, "## 2026-12-08T22:05:12+03:00 | web-deploy.e1\n\nDone: staging runs 0.9.3.\n")
+}
+
+// Two sessions of one project talk with the commands any two sessions talk with.
+func (t *cliSuite) TestTwoSessionsOfOneProjectTalkLikeAnyTwoSessions() {
+	const reviewChat = "2026-12-08-orbit-parking-review"
+
+	t.cwd = t.orbit()
+
+	out := t.ok("chat", "open", "--id", "a", "--topic", "parking-review", "-m", "Please review the parking.")
+	t.Contains(out, "opened: "+reviewChat+"\n")
+	t.Contains(t.ok("chat", "read", reviewChat), "\nprojects: orbit\n")
+
+	out = t.ok("park", "--id", "b")
+	t.Contains(out, "parked: orbit.b, waiting up to 25m0s for news\n")
+	t.Contains(out, "news: "+reviewChat+" (message 1)\n")
+
+	t.ok("chat", "say", reviewChat, "--id", "b", "-m", "Two remarks.")
+	t.Contains(t.ok("park", "--id", "a"), "news: "+reviewChat+" (message 2)\n", "the answer reaches the session that asked")
+
+	t.Contains(t.ok("park", "--id", "b", "--wait", "0s"), "no news in 0s", "what a session wrote is no news to it")
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s"), "no news in 0s",
+		"and a project the chat is not open in does not read it")
+	t.Zero(t.sleeps)
+}
+
+// A message has no receiver: every session of the projects of the chat gets it, and each of them once.
+func (t *cliSuite) TestEveryParkedSessionGetsTheMessage() {
+	t.ask()
+
+	news := "news: " + deployChat + " (message 1)\n"
+
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1"), news)
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e2"), news, "a second session of the same project")
+	t.Contains(t.ok("park", "--project", "orbit", "--id", "p2"), news, "another session of the writer's project")
+	t.Contains(t.ok("park", "--project", "orbit", "--id", "p1", "--wait", "0s"), "no news in 0s", "not the writer")
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s"), "no news in 0s", "and nobody twice")
+
+	t.ok("chat", "say", deployChat, "--project", "web-deploy", "--id", "e2", "-m", "I take it.")
+	t.ok("chat", "say", deployChat, "--project", "web-deploy", "--id", "e2", "-m", "Done.")
+
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1"), "news: "+deployChat+" (messages 2-3)\n")
+}
+
+// A writer does not have to know whether a project it names is its own.
+func (t *cliSuite) TestNamingTheOwnProjectChangesNothing() {
+	t.cwd = t.orbit()
+
+	out := t.ok("chat", "open", "--id", "a", "--with", "orbit", "--topic", "parking-review", "-m", "Please review.")
+
+	t.Contains(out, "opened: 2026-12-08-orbit-parking-review\n")
 }
 
 func (t *cliSuite) TestTheListOfChats() {
@@ -313,47 +369,78 @@ func (t *cliSuite) TestTheListOfChats() {
 
 	t.ask()
 	t.write(filepath.Join(t.home, "chats", "notes.md"), "not a chat")
-	t.local(localFile, map[string]config.Project{
-		"orbit":      t.projects()["orbit"],
-		"web-deploy": t.projects()["web-deploy"],
-		"build-farm": {Path: "services/build-farm", Description: "A build worker."},
-	})
+	t.withBuildFarm()
 
 	out, errOut, code := t.hub("chat", "list", "--for", "build-farm")
 	t.Zero(code)
-	t.Equal("no chats\n", out, "build-farm is in no chat")
+	t.Equal("no chats\n", out, "no chat is open in build-farm")
 	t.Contains(errOut, "passed over notes.md")
 
 	t.Contains(t.fails("chat", "list", "--for", "nobody"), `no project "nobody"`)
 }
 
-func (t *cliSuite) TestTheWriterIsTheProjectOfTheFolder() {
+// withBuildFarm adds a third project to the hub of the test.
+func (t *cliSuite) withBuildFarm() {
+	t.local(localFile, map[string]config.Project{
+		"orbit":      t.projects()["orbit"],
+		"web-deploy": t.projects()["web-deploy"],
+		"build-farm": {Path: "services/build-farm", Description: "A build worker."},
+	})
+}
+
+// A session does not have to say who it is: the folder names its project, and its agent tool names the session.
+func (t *cliSuite) TestTheWriterIsTheSessionOfTheFolderAndOfTheEnvironment() {
 	t.cwd = filepath.Join(t.orbit(), "web", "lobby")
 	t.Require().NoError(os.MkdirAll(t.cwd, 0o750))
+	t.env["CLAUDE_CODE_SESSION_ID"] = "example-session-one"
+	id := party.IDFrom("example-session-one")
 
-	out := t.ok("chat", "open", "--to", "web-deploy", "--topic", "staging-deploy", "-m", "Please deploy.")
+	out := t.ok("chat", "open", "--with", "web-deploy", "--topic", "staging-deploy", "-m", "Please deploy.")
+	t.Contains(out, "opened: "+deployChat+"\n")
+	t.Contains(out, "as:     orbit."+id+"\n")
 
-	t.Contains(out, "opened: "+deployChat)
+	t.Contains(t.ok("chat", "say", deployChat, "-m", "And the certificate."), "as:       orbit."+id+"\n",
+		"every command of one session speaks as the same party")
+	t.Contains(t.ok("park", "--wait", "0s"), "parked: orbit."+id+", ")
+
+	t.env["CODEX_THREAD_ID"] = "another-tool"
+	t.Contains(t.ok("chat", "say", deployChat, "-m", "Still me."), "as:       orbit."+id+"\n", "the first id that is set counts")
+
+	t.env["HUB_ID"] = "dev-1"
+	t.Contains(t.ok("chat", "say", deployChat, "-m", "Under a name I chose."), "as:       orbit.dev-1\n")
+	t.Contains(t.ok("chat", "say", deployChat, "--id", "dev-2", "-m", "The flag wins."), "as:       orbit.dev-2\n")
 }
 
-func (t *cliSuite) TestAWriterOutsideEveryProjectMustSayWhoItIs() {
-	said := t.fails("chat", "open", "--to", "web-deploy", "--topic", "staging-deploy", "-m", "Please deploy.")
+func (t *cliSuite) TestAWriterMustBeASessionOfAProject() {
+	open := []string{"chat", "open", "--with", "web-deploy", "--topic", "staging-deploy", "-m", "Please deploy."}
 
-	t.Contains(said, "--from is missing, and this folder belongs to no project of the hub")
+	t.Contains(t.fails(open...), "--project is missing, and this folder belongs to no project of the hub")
+
+	t.cwd = t.orbit()
+	t.Contains(t.fails(open...), "--id is missing, and the environment names no session")
+	t.Contains(t.fails(append(open, "--id", "Not An ID")...), `id "Not An ID"`)
+	t.Equal("no chats\n", t.ok("chat", "list"))
 }
 
-func (t *cliSuite) TestAChatIsBetweenProjectsOfTheHub() {
-	t.Contains(t.fails("chat", "open", "--from", "orbit", "--to", "nobody", "--topic", "x", "-m", "hello"), `no project "nobody"`)
-	t.Contains(t.fails("chat", "open", "--from", "stranger", "--to", "orbit", "--topic", "x", "-m", "hello"), `no project "stranger"`)
+func (t *cliSuite) TestAChatIsOpenInProjectsOfTheHub() {
+	t.Contains(t.fails("chat", "open", "--project", "orbit", "--id", "p1", "--with", "nobody", "--topic", "x", "-m", "hello"),
+		`no project "nobody"`)
+	t.Contains(t.fails("chat", "open", "--project", "stranger", "--id", "s1", "--with", "orbit", "--topic", "x", "-m", "hello"),
+		`no project "stranger"`)
 
 	t.ask()
-	t.Contains(t.fails("chat", "say", "2026-12-08-orbit-to-web-deploy-other", "--from", "orbit", "-m", "hello"), "no such chat")
+	t.withBuildFarm()
+
+	t.Contains(t.fails("chat", "say", "2026-12-08-orbit+web-deploy-other", "--project", "orbit", "--id", "p1", "-m", "hello"),
+		"no such chat")
+	t.Contains(t.fails("chat", "say", deployChat, "--project", "build-farm", "--id", "t1", "-m", "May I join?"),
+		"is not open in build-farm")
 }
 
 func (t *cliSuite) TestOpeningTheSameChatAgainPointsToSay() {
 	t.ask()
 
-	_, errOut, code := t.hub("chat", "open", "--from", "orbit", "--to", "web-deploy", "--topic", "staging-deploy", "-m", "Again.")
+	_, errOut, code := t.hub("chat", "open", "--project", "orbit", "--id", "p2", "--with", "web-deploy", "--topic", "staging-deploy", "-m", "Again.")
 
 	t.Equal(1, code)
 	t.Contains(errOut, "the chat exists: "+deployChat)
@@ -363,7 +450,7 @@ func (t *cliSuite) TestOpeningTheSameChatAgainPointsToSay() {
 func (t *cliSuite) TestTheMessageComesFromTheFlagAFileOrTheInput() {
 	t.ask()
 
-	say := []string{"chat", "say", deployChat, "--from", "web-deploy"}
+	say := []string{"chat", "say", deployChat, "--project", "web-deploy", "--id", "e1"}
 	file := filepath.Join(t.server(), "tmp", "answer.md")
 	t.write(file, "From a file.\n\nWith two paragraphs.\n")
 
@@ -381,86 +468,91 @@ func (t *cliSuite) TestTheMessageComesFromTheFlagAFileOrTheInput() {
 	t.Contains(t.fails(append(say, "--file", "-")...), "the message is empty")
 }
 
-func (t *cliSuite) TestHUBSESSIONNamesTheSessionOfAMessage() {
-	t.env["HUB_SESSION"] = "orbit-7"
-
-	t.ok("chat", "open", "--from", "orbit", "--to", "web-deploy", "--topic", "staging-deploy", "-m", "Please deploy.")
-
-	t.Contains(t.ok("chat", "read", deployChat), "| orbit | session orbit-7\n")
-}
-
 // --- the parking
 
-func (t *cliSuite) TestAParkedSessionIsCalledByAMessageThatWaits() {
+func (t *cliSuite) TestAParkedSessionIsCalledByNewsThatWaits() {
 	t.ask()
 
-	out := t.ok("park", "--project", "web-deploy", "--session", "web-deploy-e1", "--note", "waiting for deploys")
+	out := t.ok("park", "--project", "web-deploy", "--id", "e1", "--session", "Release engineer", "--note", "waiting for deploys")
 
-	t.Contains(out, "parked: web-deploy / web-deploy-e1, waiting up to 25m0s for a message\n")
-	t.Contains(out, "called: "+deployChat+" (message 1, from orbit)\n")
+	t.Contains(out, "parked: web-deploy.e1, waiting up to 25m0s for news\n")
+	t.Contains(out, "news: "+deployChat+" (message 1)\n")
 	t.Contains(out, "hub chat read <chat>")
 	t.Contains(out, "park again")
+	t.NotContains(out, "orbit.p1", "who wrote it is in the chat, not in the call")
 	t.Zero(t.sleeps)
-	t.Regexp(`PROJECT\s+SESSION\s+AGENT\s+STATE\s+SINCE\s+NOTE`, t.ok("parking"))
-	t.Regexp(`web-deploy\s+web-deploy-e1\s+called\s+2026-12-08 21:40\s+waiting for deploys`, t.ok("parking"))
+	t.Regexp(`SESSION\s+NAME\s+AGENT\s+STATE\s+SINCE\s+NOTE`, t.ok("parking"))
+	t.Regexp(`web-deploy\.e1\s+Release engineer\s+called\s+2026-12-08 21:40\s+waiting for deploys`, t.ok("parking"))
 }
 
-func (t *cliSuite) TestTheWriterLearnsThatAParkedSessionGetsTheMessage() {
+func (t *cliSuite) TestTheWriterLearnsWhichParkedSessionsGetTheMessage() {
 	var whileParked string
 
 	t.onSleep = func(n int) {
 		if n == 2 {
-			t.Regexp(`web-deploy\s+web-deploy-e1\s+parked`, t.ok("parking"))
+			t.Regexp(`web-deploy\.e1\s+parked`, t.ok("parking"))
 			whileParked = t.ask()
 		}
 	}
 
-	out := t.ok("park", "--project", "web-deploy", "--session", "web-deploy-e1")
+	out := t.ok("park", "--project", "web-deploy", "--id", "e1")
 
-	t.Contains(whileParked, "web-deploy: parked, one of them will be called: web-deploy-e1\n")
-	t.Contains(out, "called: "+deployChat+" (message 1, from orbit)\n")
+	t.Contains(whileParked, "parked, and they get it now: web-deploy.e1\n")
+	t.Contains(out, "news: "+deployChat+" (message 1)\n")
 	t.Equal(2, t.sleeps)
 }
 
 func (t *cliSuite) TestAParkedSessionGivesUpAfterTheLimit() {
-	out := t.ok("park", "--project", "web-deploy", "--session", "web-deploy-e1", "--wait", "10m", "--every", "5m")
+	out := t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "10m", "--every", "5m")
 
-	t.Contains(out, "nobody called in 10m0s. Park again to keep waiting.\n")
+	t.Contains(out, "no news in 10m0s. Park again to keep waiting.\n")
 	t.Equal(2, t.sleeps)
 	t.Equal("nobody is parked\n", t.ok("parking"))
-	t.Regexp(`web-deploy\s+web-deploy-e1\s+left`, t.ok("parking", "--all"))
+	t.Regexp(`web-deploy\.e1\s+left`, t.ok("parking", "--all"))
 }
 
-func (t *cliSuite) TestParkTakesTheProjectFromTheFolderAndTheNameFromHUBSESSION() {
-	t.cwd = t.orbit()
-	t.Contains(t.fails("park", "--wait", "0s"), "--session is missing")
+// A chat that was forgotten wakes nobody: a session that was never in it gets only what is fresh.
+func (t *cliSuite) TestAnOldChatCallsNobody() {
+	t.ask()
+	t.now = t.now.Add(48 * time.Hour)
 
-	t.env["HUB_SESSION"] = "orbit-12"
-	t.Contains(t.ok("park", "--wait", "0s"), "parked: orbit / orbit-12, ")
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s"), "no news in 0s")
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s", "--fresh", "72h"),
+		"news: "+deployChat+" (message 1)\n", "unless the session asks for older ones")
+}
+
+func (t *cliSuite) TestParkTakesTheProjectFromTheFolderAndTheIDFromTheEnvironment() {
+	t.cwd = t.orbit()
+	t.Contains(t.fails("park", "--wait", "0s"), "--id is missing")
+
+	t.env["HUB_ID"] = "p12"
+	t.Contains(t.ok("park", "--wait", "0s"), "parked: orbit.p12, ")
 
 	t.cwd = t.root
 	t.Contains(t.fails("park", "--wait", "0s"), "--project is missing")
 	t.Contains(t.fails("park", "--project", "nobody", "--wait", "0s"), `no project "nobody"`)
 }
 
-// The ticket is how the hub finds a session later: it holds the ids of the session, and never a token.
-func (t *cliSuite) TestAParkedSessionLeavesItsIDsAndNoToken() {
+// The ticket is how the hub finds a session later: it holds what the tools of the session know it by, and never
+// a token.
+func (t *cliSuite) TestAParkedSessionLeavesWhatItsToolsKnowItByAndNoToken() {
 	t.env["CLAUDECODE"] = "1"
 	t.env["CLAUDE_CODE_SESSION_ID"] = "abc-123"
 	t.env["CLAUDE_CODE_MESSAGING_TOKEN"] = secret
 	t.cwd = t.orbit()
+	id := party.IDFrom("abc-123")
 
-	t.ok("park", "--session", "orbit-12", "--id", "app=local:77", "--note", "waiting for the deploy", "--wait", "0s")
+	t.ok("park", "--session", "Orbit developer", "--ref", "app=local:77", "--note", "waiting for the deploy", "--wait", "0s")
 
-	journal := t.read(filepath.Join(t.home, "parking", "orbit", "orbit-12.jsonl"))
-	t.Contains(journal, `"project":"orbit","session":"orbit-12","agent":"claude"`)
+	journal := t.read(filepath.Join(t.home, "parking", "orbit", id+".jsonl"))
+	t.Contains(journal, `"project":"orbit","id":"`+id+`","session":"Orbit developer","agent":"claude"`)
 	t.Contains(journal, `"note":"waiting for the deploy"`)
-	t.Contains(journal, `"ids":{"app":"local:77","claude-session":"abc-123"}`)
+	t.Contains(journal, `"refs":{"app":"local:77","claude-session":"abc-123"}`)
 	t.NotContains(journal, secret)
-	t.Regexp(`orbit\s+orbit-12\s+claude\s+left`, t.ok("parking", "--all", "--project", "orbit"))
+	t.Regexp(`orbit\.`+id+`\s+Orbit developer\s+claude\s+left`, t.ok("parking", "--all", "--project", "orbit"))
 	t.Equal("nobody is parked\n", t.ok("parking", "--all", "--project", "web-deploy"))
 
-	t.Contains(t.fails("park", "--session", "orbit-12", "--id", "nonsense", "--wait", "0s"), "kind=value")
+	t.Contains(t.fails("park", "--ref", "nonsense", "--wait", "0s"), "kind=value")
 	t.Contains(t.fails("parking", "--project", "nobody"), `no project "nobody"`)
 }
 

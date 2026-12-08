@@ -2,23 +2,78 @@ package parking
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/suite"
 
-	"github.com/Montesk/agentic-hub/internal/chat"
+	"github.com/Montesk/agentic-hub/internal/party"
 )
 
-// parkingSuite gives every test an empty parking and an empty folder of chats on one clock. The clock stands
-// still until a test moves it: with sleep, which is also what a waiting session calls between two looks.
+// The topics of the tests. To the parking a topic is a name and nothing more.
+const (
+	deploy = "staging-deploy"
+	review = "parking-review"
+)
+
+// The sessions of the tests: two of one project and one of another. The parking treats them alike.
+var (
+	e1    = party.Party{Project: "web-deploy", ID: "e1"}
+	e2    = party.Party{Project: "web-deploy", ID: "e2"}
+	orbit = party.Party{Project: "orbit", ID: "p1"}
+)
+
+// asked is one question of the parking to its source.
+type asked struct {
+	reader party.Party
+	seen   map[string]int
+	since  time.Time
+}
+
+// board is the source of the tests: topics, each with the number of its last message. What lies after the place
+// a reader has seen is news to it, whoever the reader is.
+type board struct {
+	last  map[string]int
+	asked []asked
+	err   error
+}
+
+func (b *board) Unseen(reader party.Party, seen map[string]int, since time.Time) ([]News, error) {
+	copied := map[string]int{}
+	for topic, n := range seen {
+		copied[topic] = n
+	}
+
+	b.asked = append(b.asked, asked{reader: reader, seen: copied, since: since})
+
+	if b.err != nil {
+		return nil, b.err
+	}
+
+	var news []News
+
+	for topic, last := range b.last {
+		if last > seen[topic] {
+			news = append(news, News{Topic: topic, First: seen[topic] + 1, Last: last})
+		}
+	}
+
+	sort.Slice(news, func(i, j int) bool { return news[i].Topic < news[j].Topic })
+
+	return news, nil
+}
+
+// parkingSuite gives every test an empty parking and an empty board on one clock. The clock stands still until
+// a test moves it: with sleep, which is also what a waiting session calls between two looks.
 type parkingSuite struct {
 	suite.Suite
 	now     time.Time
 	lot     Lot
-	chats   chat.Store
+	board   *board
 	waiter  Waiter
 	sleeps  int
 	onSleep func(n int) error // what happens while the session sleeps for the n-th time (from 1)
@@ -32,13 +87,11 @@ func (t *parkingSuite) SetupTest()    { t.reset() }
 func (t *parkingSuite) SetupSubTest() { t.reset() }
 
 func (t *parkingSuite) reset() {
-	dir := t.T().TempDir()
-	clock := func() time.Time { return t.now }
 	t.now = time.Date(2026, 12, 8, 22, 0, 0, 0, time.FixedZone("", 3*60*60))
-	t.lot = Lot{Dir: filepath.Join(dir, "parking"), Now: clock}
-	t.chats = chat.Store{Dir: filepath.Join(dir, "chats"), Now: clock}
+	t.lot = Lot{Dir: filepath.Join(t.T().TempDir(), "parking"), Now: func() time.Time { return t.now }}
+	t.board = &board{last: map[string]int{}}
 	t.sleeps, t.onSleep = 0, nil
-	t.waiter = Waiter{Lot: t.lot, Chats: t.chats, Every: time.Minute, Sleep: t.sleep}
+	t.waiter = Waiter{Lot: t.lot, Source: t.board, Every: time.Minute, Sleep: t.sleep}
 }
 
 // sleep is the waiter's pause: the clock jumps ahead, and the test may let something happen meanwhile.
@@ -53,116 +106,121 @@ func (t *parkingSuite) sleep(_ context.Context, d time.Duration) error {
 	return nil
 }
 
-func server(session string) Ticket {
-	return Ticket{Project: "web-deploy", Session: session, Agent: "claude", Dir: "/work/web-deploy",
-		Note: "waiting for deploy requests", IDs: map[string]string{"claude-session": "abc-123"}}
+func ticket(p party.Party) Ticket {
+	return Ticket{Party: p, Session: "Release engineer", Agent: "claude", Dir: "/work/web-deploy",
+		Note: "waiting for deploy requests", Refs: map[string]string{"claude-session": "abc-123"}}
 }
 
-// The session most tests park.
-const e1 = "web-deploy-e1"
+// wait parks the session for up to an hour.
+func (t *parkingSuite) wait(p party.Party) []News {
+	news, err := t.waiter.Wait(context.Background(), ticket(p), time.Hour)
+	t.Require().NoError(err)
 
-// spot returns the spot of the session e1.
-func (t *parkingSuite) spot() Spot {
+	return news
+}
+
+// spot returns the spot of a session.
+func (t *parkingSuite) spot(p party.Party) Spot {
 	spots, err := t.lot.Spots()
 	t.Require().NoError(err)
 
 	for _, s := range spots {
-		if s.Session == e1 {
+		if s.Party == p {
 			return s
 		}
 	}
 
-	t.Require().Fail("no spot for " + e1)
+	t.Require().Fail("no spot for " + p.String())
 
 	return Spot{}
 }
 
-// ask opens a chat from orbit to web-deploy and returns its summary list, as a waiting session would see it.
-func (t *parkingSuite) ask(topic string) []chat.Summary {
-	_, err := t.chats.Open("orbit", []string{"web-deploy"}, topic, "", "Please deploy.")
-	t.Require().NoError(err)
-
-	return t.list()
-}
-
-func (t *parkingSuite) list() []chat.Summary {
-	chats, _, err := t.chats.List()
-	t.Require().NoError(err)
-
-	return chats
-}
-
 func (t *parkingSuite) TestParkLeavesATicketTheHubCanFindTheSessionBy() {
-	t.Require().NoError(t.lot.Park(server("web-deploy-e1")))
+	t.Require().NoError(t.lot.Park(ticket(e1)))
 
 	spots, err := t.lot.Spots()
 
 	t.Require().NoError(err)
 	t.Require().Len(spots, 1)
-	t.Equal(server("web-deploy-e1"), spots[0].Ticket)
+	t.Equal(ticket(e1), spots[0].Ticket)
 	t.Equal(Parked, spots[0].State)
 	t.True(spots[0].Since.Equal(t.now))
-	t.FileExists(filepath.Join(t.lot.Dir, "web-deploy", "web-deploy-e1.jsonl"))
+	t.FileExists(filepath.Join(t.lot.Dir, "web-deploy", "e1.jsonl"))
 }
 
 func (t *parkingSuite) TestParkChecksTheNames() {
-	t.Require().ErrorContains(t.lot.Park(Ticket{Project: "Web Deploy", Session: "s"}), `project "Web Deploy"`)
-	t.Require().ErrorContains(t.lot.Park(Ticket{Project: "web-deploy", Session: "../other/s"}), "session")
-	t.Require().ErrorContains(t.lot.Park(Ticket{Project: "web-deploy", Session: ""}), "session")
+	t.Require().ErrorContains(t.lot.Park(Ticket{Party: party.Party{Project: "Web Deploy", ID: "s"}}), `project "Web Deploy"`)
+	t.Require().ErrorContains(t.lot.Park(Ticket{Party: party.Party{Project: "web-deploy", ID: "../other/s"}}), "id")
+	t.Require().ErrorContains(t.lot.Park(Ticket{Party: party.Party{Project: "web-deploy"}}), "id")
 	t.NoDirExists(t.lot.Dir, "nothing was written")
 }
 
 // A session that was closed or killed cannot say so. Its silence tells.
 func (t *parkingSuite) TestAParkedSessionThatGivesNoSignOfLifeIsLost() {
-	t.Require().NoError(t.lot.Park(server("web-deploy-e1")))
+	t.Require().NoError(t.lot.Park(ticket(e1)))
 
 	t.now = t.now.Add(DefaultStale)
-	t.Equal(Parked, t.spot().State, "silent for exactly the limit: still parked")
+	t.Equal(Parked, t.spot(e1).State, "silent for exactly the limit: still parked")
 
 	t.now = t.now.Add(time.Second)
-	t.Equal(Lost, t.spot().State)
+	t.Equal(Lost, t.spot(e1).State)
 
-	t.Require().NoError(t.lot.Beat("web-deploy", "web-deploy-e1"))
-	t.Equal(Parked, t.spot().State, "a sign of life brings it back")
+	t.Require().NoError(t.lot.Beat(e1))
+	t.Equal(Parked, t.spot(e1).State, "a sign of life brings it back")
+}
+
+// A session that got news works on it and gives no sign meanwhile. One that never parks again was closed.
+func (t *parkingSuite) TestACalledSessionThatNeverComesBackIsLost() {
+	t.Require().NoError(t.lot.Park(ticket(e1)))
+	t.Require().NoError(t.lot.Called(e1, []News{{Topic: deploy, First: 1, Last: 1}}))
+
+	t.now = t.now.Add(DefaultBusy)
+	t.Equal(Called, t.spot(e1).State, "it may work for that long")
+
+	t.now = t.now.Add(time.Second)
+	t.Equal(Lost, t.spot(e1).State)
+
+	t.Require().NoError(t.lot.Park(ticket(e1)))
+	t.Equal(Parked, t.spot(e1).State, "parking again brings it back")
 }
 
 func (t *parkingSuite) TestTheJournalIsOnlyAddedTo() {
-	path := filepath.Join(t.lot.Dir, "web-deploy", "web-deploy-e1.jsonl")
-	t.Require().NoError(t.lot.Park(server("web-deploy-e1")))
+	path := filepath.Join(t.lot.Dir, "web-deploy", "e1.jsonl")
+	t.Require().NoError(t.lot.Park(ticket(e1)))
 
 	first, err := os.ReadFile(path)
 	t.Require().NoError(err)
 
 	t.now = t.now.Add(time.Hour)
-	call := Call{Chat: "2026-12-08-orbit-to-web-deploy-staging-deploy", Message: 1, From: "orbit"}
-	t.Require().NoError(t.lot.Called("web-deploy", "web-deploy-e1", []Call{call}))
-	t.Equal(Called, t.spot().State)
-	t.Equal([]Call{call}, t.spot().Calls)
-	t.True(t.spot().Since.Equal(t.now))
+	news := []News{{Topic: deploy, First: 1, Last: 2}}
+	t.Require().NoError(t.lot.Called(e1, news))
+	t.Equal(Called, t.spot(e1).State)
+	t.Equal(news, t.spot(e1).News)
+	t.True(t.spot(e1).Since.Equal(t.now))
 
-	t.Require().NoError(t.lot.Leave("web-deploy", "web-deploy-e1", "the session was closed"))
-	left := t.spot()
+	t.Require().NoError(t.lot.Leave(e1, "the session was closed"))
+	left := t.spot(e1)
 	t.Equal(Left, left.State)
 	t.Equal("claude", left.Agent, "the ticket of the last parking stays known")
 
 	all, err := os.ReadFile(path)
 	t.Require().NoError(err)
 	t.Equal(string(first), string(all[:len(first)]), "the first line is still the first line, unchanged")
-	t.Equal(`{"event":"parked","at":"2026-12-08T22:00:00+03:00","ticket":{"project":"web-deploy","session":"web-deploy-e1","agent":"claude","dir":"/work/web-deploy","note":"waiting for deploy requests","ids":{"claude-session":"abc-123"}}}
-{"event":"called","at":"2026-12-08T23:00:00+03:00","calls":[{"chat":"2026-12-08-orbit-to-web-deploy-staging-deploy","message":1,"from":"orbit"}]}
+	t.Equal(`{"event":"parked","at":"2026-12-08T22:00:00+03:00","ticket":{"project":"web-deploy","id":"e1","session":"Release engineer","agent":"claude","dir":"/work/web-deploy","note":"waiting for deploy requests","refs":{"claude-session":"abc-123"}}}
+{"event":"called","at":"2026-12-08T23:00:00+03:00","news":[{"topic":"staging-deploy","first":1,"last":2}]}
 {"event":"left","at":"2026-12-08T23:00:00+03:00","reason":"the session was closed"}
 `, string(all))
 }
 
 func (t *parkingSuite) TestALineThatIsNotAnEventIsPassedOver() {
-	t.Require().NoError(t.lot.Park(server("web-deploy-e1")))
-	path := filepath.Join(t.lot.Dir, "web-deploy", "web-deploy-e1.jsonl")
+	t.Require().NoError(t.lot.Park(ticket(e1)))
+	path := filepath.Join(t.lot.Dir, "web-deploy", "e1.jsonl")
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
 	t.Require().NoError(err)
 	_, err = f.WriteString("a note somebody added by hand\n{\"event\":\"moved\"}\n")
 	t.Require().NoError(err)
 	t.Require().NoError(f.Close())
-	t.Require().NoError(t.lot.Beat("web-deploy", "web-deploy-e1"))
+	t.Require().NoError(t.lot.Beat(e1))
 	t.Require().NoError(os.WriteFile(filepath.Join(t.lot.Dir, "web-deploy", "empty.jsonl"), nil, 0o600))
 
 	spots, err := t.lot.Spots()
@@ -172,10 +230,10 @@ func (t *parkingSuite) TestALineThatIsNotAnEventIsPassedOver() {
 	t.Equal(Parked, spots[0].State)
 }
 
-func (t *parkingSuite) TestSpotsAreSortedByProjectAndSession() {
-	t.Require().NoError(t.lot.Park(Ticket{Project: "web-deploy", Session: "b"}))
-	t.Require().NoError(t.lot.Park(Ticket{Project: "orbit", Session: "z"}))
-	t.Require().NoError(t.lot.Park(Ticket{Project: "web-deploy", Session: "a"}))
+func (t *parkingSuite) TestSpotsAreSortedByProjectAndID() {
+	t.Require().NoError(t.lot.Park(Ticket{Party: party.Party{Project: "web-deploy", ID: "b"}}))
+	t.Require().NoError(t.lot.Park(Ticket{Party: party.Party{Project: "orbit", ID: "z"}}))
+	t.Require().NoError(t.lot.Park(Ticket{Party: party.Party{Project: "web-deploy", ID: "a"}}))
 
 	spots, err := t.lot.Spots()
 
@@ -183,10 +241,10 @@ func (t *parkingSuite) TestSpotsAreSortedByProjectAndSession() {
 
 	var names []string
 	for _, s := range spots {
-		names = append(names, s.Project+"/"+s.Session)
+		names = append(names, s.String())
 	}
 
-	t.Equal([]string{"orbit/z", "web-deploy/a", "web-deploy/b"}, names)
+	t.Equal([]string{"orbit.z", "web-deploy.a", "web-deploy.b"}, names)
 }
 
 func (t *parkingSuite) TestAnEmptyParking() {
@@ -194,99 +252,64 @@ func (t *parkingSuite) TestAnEmptyParking() {
 
 	t.Require().NoError(err)
 	t.Empty(spots)
+
+	seen, err := t.lot.Seen(e1)
+
+	t.Require().NoError(err)
+	t.Empty(seen, "a session that never parked has read nothing")
 }
 
-// Several sessions of one project may wait at once: a message goes to exactly one of them.
-func (t *parkingSuite) TestAMessageIsHandedToOneSessionOfTheProjectOnly() {
-	chats := t.ask("staging-deploy")
+func (t *parkingSuite) TestWhatASessionHasSeenIsTheLastMessageItWasHandedInEveryTopic() {
+	t.Require().NoError(t.lot.Park(ticket(e1)))
+	t.Require().NoError(t.lot.Called(e1, []News{{Topic: deploy, First: 1, Last: 2}, {Topic: review, First: 4, Last: 4}}))
+	t.Require().NoError(t.lot.Park(ticket(e1)))
+	t.Require().NoError(t.lot.Called(e1, []News{{Topic: deploy, First: 3, Last: 5}}))
+	t.Require().NoError(t.lot.Leave(e1, "done"))
+	t.Require().NoError(t.lot.Called(e2, []News{{Topic: deploy, First: 1, Last: 9}}))
 
-	first, err := t.lot.Claim("web-deploy", "web-deploy-e1", chats)
-	t.Require().NoError(err)
-	second, err := t.lot.Claim("web-deploy", "web-deploy-e2", chats)
-	t.Require().NoError(err)
+	seen, err := t.lot.Seen(e1)
 
-	t.Equal([]Call{{Chat: "2026-12-08-orbit-to-web-deploy-staging-deploy", Message: 1, From: "orbit"}}, first)
-	t.Empty(second, "the other session of the project gets nothing")
-	again, err := t.lot.Claim("web-deploy", "web-deploy-e1", chats)
 	t.Require().NoError(err)
-	t.Empty(again, "and the first one is not handed the same message twice")
+	t.Equal(map[string]int{deploy: 5, review: 4}, seen, "each session has a place of its own")
 }
 
-func (t *parkingSuite) TestClaimHandsOutOnlyWhatWaitsForTheProject() {
-	chats := t.ask("staging-deploy")
+func (t *parkingSuite) TestWaitEndsAtOnceWhenNewsAlreadyWaits() {
+	t.board.last[deploy] = 1
 
-	t.Run("the writer of the last message is not called by it", func() {
-		calls, err := t.lot.Claim("orbit", "orbit-12", chats)
-		t.Require().NoError(err)
-		t.Empty(calls)
-	})
-	t.Run("a project outside the chat is not called", func() {
-		calls, err := t.lot.Claim("build-farm", "gt-1", chats)
-		t.Require().NoError(err)
-		t.Empty(calls)
-	})
-}
+	news := t.wait(e1)
 
-func (t *parkingSuite) TestEveryNewMessageIsANewCall() {
-	const id = "2026-12-08-orbit-to-web-deploy-staging-deploy"
-
-	calls, err := t.lot.Claim("web-deploy", "web-deploy-e1", t.ask("staging-deploy"))
-	t.Require().NoError(err)
-	t.Require().Len(calls, 1)
-
-	_, _, err = t.chats.Say(id, "web-deploy", "", "Done.")
-	t.Require().NoError(err)
-	calls, err = t.lot.Claim("orbit", "orbit-12", t.list())
-	t.Require().NoError(err)
-	t.Equal([]Call{{Chat: id, Message: 2, From: "web-deploy"}}, calls, "the answer calls the one who asked")
-
-	_, _, err = t.chats.Say(id, "orbit", "", "Thanks. Now production, please.")
-	t.Require().NoError(err)
-	calls, err = t.lot.Claim("web-deploy", "web-deploy-e2", t.list())
-	t.Require().NoError(err)
-	t.Equal([]Call{{Chat: id, Message: 3, From: "orbit"}}, calls, "and the next request may go to another session of the project")
-}
-
-func (t *parkingSuite) TestWaitEndsAtOnceWhenAMessageAlreadyWaits() {
-	t.ask("staging-deploy")
-
-	calls, err := t.waiter.Wait(context.Background(), server("web-deploy-e1"), time.Hour)
-
-	t.Require().NoError(err)
-	t.Require().Len(calls, 1)
-	t.Equal("orbit", calls[0].From)
+	t.Equal([]News{{Topic: deploy, First: 1, Last: 1}}, news)
 	t.Zero(t.sleeps, "it did not sleep")
-	t.Equal(Called, t.spot().State)
+	t.Equal(Called, t.spot(e1).State)
 }
 
-func (t *parkingSuite) TestWaitIsEndedByAMessageThatComesLater() {
+func (t *parkingSuite) TestWaitIsEndedByNewsThatComesLater() {
 	t.onSleep = func(n int) error {
-		t.Equal(Parked, t.spot().State, "while it waits, the hub sees it parked and alive")
+		t.Equal(Parked, t.spot(e1).State, "while it waits, the hub sees it parked and alive")
 
 		if n == 3 {
-			t.ask("staging-deploy")
+			t.board.last[deploy] = 2
 		}
 
 		return nil
 	}
 
-	calls, err := t.waiter.Wait(context.Background(), server("web-deploy-e1"), time.Hour)
+	news := t.wait(e1)
 
-	t.Require().NoError(err)
-	t.Equal([]Call{{Chat: "2026-12-08-orbit-to-web-deploy-staging-deploy", Message: 1, From: "orbit"}}, calls)
+	t.Equal([]News{{Topic: deploy, First: 1, Last: 2}}, news)
 	t.Equal(3, t.sleeps)
-	called := t.spot()
+	called := t.spot(e1)
 	t.Equal(Called, called.State)
-	t.Equal(calls, called.Calls)
+	t.Equal(news, called.News)
 }
 
-func (t *parkingSuite) TestWaitGivesUpWhenNobodyCalls() {
-	calls, err := t.waiter.Wait(context.Background(), server("web-deploy-e1"), 25*time.Minute)
+func (t *parkingSuite) TestWaitGivesUpWhenThereIsNoNews() {
+	news, err := t.waiter.Wait(context.Background(), ticket(e1), 25*time.Minute)
 
 	t.Require().NoError(err)
-	t.Empty(calls)
+	t.Empty(news)
 	t.Equal(25, t.sleeps, "it looked once a minute for 25 minutes")
-	t.Equal(Left, t.spot().State)
+	t.Equal(Left, t.spot(e1).State)
 }
 
 func (t *parkingSuite) TestWaitLeavesTheParkingWhenItIsInterrupted() {
@@ -298,39 +321,84 @@ func (t *parkingSuite) TestWaitLeavesTheParkingWhenItIsInterrupted() {
 		return nil
 	}
 
-	calls, err := t.waiter.Wait(context.Background(), server("web-deploy-e1"), time.Hour)
+	news, err := t.waiter.Wait(context.Background(), ticket(e1), time.Hour)
 
 	t.Require().ErrorIs(err, context.Canceled)
-	t.Empty(calls)
-	t.Equal(Left, t.spot().State, "it said that it left, so it is not shown as lost")
+	t.Empty(news)
+	t.Equal(Left, t.spot(e1).State, "it said that it left, so it is not shown as lost")
+}
+
+func (t *parkingSuite) TestWaitLeavesTheParkingWhenTheSourceFails() {
+	t.board.err = errors.New("the chats cannot be read")
+
+	news, err := t.waiter.Wait(context.Background(), ticket(e1), time.Hour)
+
+	t.Require().ErrorContains(err, "the chats cannot be read")
+	t.Empty(news)
+	t.Equal(Left, t.spot(e1).State)
 }
 
 func (t *parkingSuite) TestWaitDoesNotParkASessionWithABadName() {
-	_, err := t.waiter.Wait(context.Background(), Ticket{Project: "web-deploy", Session: "a b"}, time.Hour)
+	_, err := t.waiter.Wait(context.Background(), Ticket{Party: party.Party{Project: "web-deploy", ID: "a b"}}, time.Hour)
 
 	t.Require().Error(err)
 	t.Zero(t.sleeps)
+	t.Empty(t.board.asked, "the source was not asked")
 }
 
-// Two sessions of one project wait at the same time; two requests arrive. Each request goes to one session.
-func (t *parkingSuite) TestTwoWaitingSessionsOfOneProjectShareTheRequests() {
-	t.ask("staging-deploy")
-	first, err := t.waiter.Wait(context.Background(), server("web-deploy-e1"), time.Hour)
-	t.Require().NoError(err)
-	t.Require().Len(first, 1)
+// A message has no receiver. Every session that waits gets it, whether it shares a project with another or not.
+func (t *parkingSuite) TestEveryWaitingSessionGetsTheNews() {
+	t.board.last[deploy] = 1
+	want := []News{{Topic: deploy, First: 1, Last: 1}}
+
+	t.Equal(want, t.wait(e1))
+	t.Equal(want, t.wait(e2), "another session of the same project")
+	t.Equal(want, t.wait(orbit), "a session of another project")
+}
+
+func (t *parkingSuite) TestASessionIsNotHandedTheSameNewsTwice() {
+	t.board.last[deploy] = 2
+	t.Equal([]News{{Topic: deploy, First: 1, Last: 2}}, t.wait(e1))
 
 	t.onSleep = func(n int) error {
-		if n == 1 {
-			t.ask("prod-deploy")
+		if n == 2 {
+			t.board.last[deploy] = 3
+			t.board.last[review] = 1
 		}
 
 		return nil
 	}
-	second, err := t.waiter.Wait(context.Background(), server("web-deploy-e2"), time.Hour)
 
+	news := t.wait(e1)
+
+	t.Equal([]News{{Topic: review, First: 1, Last: 1}, {Topic: deploy, First: 3, Last: 3}}, news,
+		"it parked again and slept until something new came: only that is handed to it")
+	t.Equal(2, t.sleeps)
+	t.Equal([]News{{Topic: review, First: 1, Last: 1}, {Topic: deploy, First: 1, Last: 3}}, t.wait(e2),
+		"a session that parks for the first time gets all of it")
+}
+
+// The parking asks for a reader, with what that reader has seen. What a message says, who wrote it and which
+// messages are old enough to be left alone is for the source to know.
+func (t *parkingSuite) TestTheSourceIsAskedForTheReaderWithWhatItHasSeen() {
+	t.Require().NoError(t.lot.Called(e1, []News{{Topic: deploy, First: 1, Last: 4}}))
+	t.waiter.Fresh = 6 * time.Hour
+
+	_, err := t.waiter.Wait(context.Background(), ticket(e1), 2*time.Minute)
 	t.Require().NoError(err)
-	t.Equal([]Call{{Chat: "2026-12-08-orbit-to-web-deploy-prod-deploy", Message: 1, From: "orbit"}}, second,
-		"the second session is not woken by the request the first one took, only by the new one")
+
+	t.Require().Len(t.board.asked, 3, "at the start, and after each of the two pauses")
+	t.Equal(e1, t.board.asked[0].reader)
+	t.Equal(map[string]int{deploy: 4}, t.board.asked[0].seen)
+	t.True(t.board.asked[0].since.Equal(t.now.Add(-2*time.Minute).Add(-6*time.Hour)), "what is fresh is counted back from the clock")
+	t.True(t.board.asked[2].since.Equal(t.now.Add(-6*time.Hour)), "at every look")
+
+	t.reset()
+	_, err = t.waiter.Wait(context.Background(), ticket(e1), 0)
+	t.Require().NoError(err)
+
+	t.Require().Len(t.board.asked, 1)
+	t.True(t.board.asked[0].since.Equal(t.now.Add(-DefaultFresh)))
 }
 
 func (t *parkingSuite) TestTheRealPauseEndsWithTheContext() {
