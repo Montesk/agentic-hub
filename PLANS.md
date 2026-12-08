@@ -2,12 +2,13 @@
 
 ## Next
 
-Support several independent readers of the same conversation.
+Check the transition from the original chat format and exercise multiple readers.
 
 ## Implemented
 
 - Project directory and local communication (2026-12-08)
 - Skill installation (2026-12-08)
+- Per-session reading positions (2026-12-08)
 
 ## Future work
 

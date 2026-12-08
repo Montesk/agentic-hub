@@ -1,5 +1,10 @@
 # History
 
+## 2026-12-08 — Per-session reading positions
+
+Each chat lists the participating projects. A session publishes under its own ID. Every reader keeps a
+separate position in its journal. A new reader starts with the last day of messages by default.
+
 ## 2026-12-08 — Skill installation
 
 The user-level skill can locate the binary from a different repository. A project installation uses a
