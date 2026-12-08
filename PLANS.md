@@ -2,11 +2,12 @@
 
 ## Next
 
-Validate project discovery and message delivery in a local setup.
+Support several independent readers of the same conversation.
 
 ## Implemented
 
 - Project directory and local communication (2026-12-08)
+- Skill installation (2026-12-08)
 
 ## Future work
 
