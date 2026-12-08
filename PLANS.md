@@ -1,0 +1,16 @@
+# Development plan
+
+## Next
+
+Validate project discovery and message delivery in a local setup.
+
+## Implemented
+
+- Project directory and local communication (2026-12-08)
+
+## Future work
+
+- Track claims on open requests to help sessions avoid duplicate work.
+- Explore event notifications for idle sessions and selective waits on busy projects.
+- Evaluate indexed chat storage if filesystem scans become a bottleneck.
+- Explore durable workflows for tasks that span several projects.
