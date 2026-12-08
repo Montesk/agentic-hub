@@ -1,0 +1,99 @@
+# agentic-hub — make targets (README.md has them with a line each; `make help` lists them).
+# Recipes run in bash: /bin/sh on Linux, and on Windows the sh of Git (below), so they work the same from
+# PowerShell, cmd, the IDE terminal and Git Bash (make: winget install ezwinports.make; Git for Windows).
+# (Do not run a bare `bash` from PowerShell: that is the bash of WSL. `make` picks the one of Git.)
+ifeq ($(OS),Windows_NT)
+GIT_HOME := $(patsubst %/bin/sh.exe,%,$(firstword $(wildcard C:/PROGRA~1/Git/bin/sh.exe C:/PROGRA~2/Git/bin/sh.exe)))
+ifeq ($(GIT_HOME),)
+$(error Git for Windows not found: make runs its recipes in the bash of Git. winget install Git.Git)
+endif
+SHELL := $(GIT_HOME)/bin/sh.exe
+export PATH := $(GIT_HOME)/usr/bin;$(PATH)
+EXE := .exe
+endif
+
+PKG := github.com/Montesk/agentic-hub
+HUB := build/go/hub$(EXE)
+# Set GO to select a toolchain. On Windows, also check the versioned SDKs in the user profile.
+GO  ?= $(or $(lastword $(sort $(wildcard $(subst \,/,$(USERPROFILE))/go/go*/bin/go.exe))),go)
+# The pinned linter image contains Go and the C compiler used by the race detector.
+GOLINT_IMG := golangci/golangci-lint:v2.15.0
+GO_DOCKER  := docker run --rm -v "$(CURDIR):/src" -v agentic-hub-gomod:/go/pkg/mod -v agentic-hub-golangci:/root/.cache $(GOLINT_IMG) sh -c
+VERSION := $(shell git describe --tags --always --dirty)
+COMMIT  := $(shell git rev-parse HEAD)
+LDFLAGS := -s -w -X $(PKG)/internal/version.Version=$(VERSION) -X $(PKG)/internal/version.Commit=$(COMMIT)
+
+.PHONY: help check tidy gen lint lint-fix test test-host build doctor projects chats parking secrets skill skill-install
+
+help:
+	$(info --- the iteration: between two features, and before every commit and push)
+	$(info make check                       - tidy + gen + lint + test, in this order)
+	$(info make tidy                        - go mod tidy, go mod vendor (vendor/ is local, not committed))
+	$(info make gen                         - go generate ./...)
+	$(info make lint                        - golangci-lint, in its pinned Docker image)
+	$(info make lint-fix                    - the same, and it repairs what it can: empty lines, formatting)
+	$(info make test                        - go test -race ./..., in the same image)
+	$(info make test-host                   - go test ./... locally without Docker or -race)
+	$(info --- the tool)
+	$(info make build                       - $(HUB), with the version and the commit in it)
+	$(info make doctor                      - hub check: the configuration, and the folder of each project)
+	$(info make projects                    - the projects the hub knows)
+	$(info make chats [FOR=project]         - the chats, the newest message first)
+	$(info make parking [ALL=1]             - the sessions that wait at the hub; ALL=1 also the ones that left)
+	$(info make secrets                     - the secrets that wait to be taken: names only)
+	$(info make skill                       - print the skill that teaches an agent to use the hub)
+	$(info make skill-install [PROJECT=id]  - install it for every project of this user, or for one project)
+	@exit 0
+
+# --- the iteration
+
+check: tidy gen lint test
+
+tidy:
+	"$(GO)" mod tidy
+	"$(GO)" mod vendor
+
+gen:
+	"$(GO)" generate ./...
+
+# Git Bash would rewrite /src into a Windows path on its way to docker.exe.
+lint lint-fix test: export MSYS_NO_PATHCONV := 1
+
+lint:
+	$(GO_DOCKER) "cd /src && golangci-lint run ./..."
+
+lint-fix:
+	$(GO_DOCKER) "cd /src && golangci-lint run --fix ./..."
+
+test:
+	$(GO_DOCKER) "cd /src && go test -race -count=1 ./..."
+
+test-host:
+	"$(GO)" test -count=1 ./...
+
+# --- the tool
+
+build:
+	"$(GO)" build -trimpath -ldflags "$(LDFLAGS)" -o $(HUB) ./cmd/hub
+	@echo built $(HUB) $(VERSION)
+
+doctor: build
+	$(HUB) check
+
+projects: build
+	$(HUB) projects
+
+chats: build
+	$(HUB) chat list $(if $(FOR),--for $(FOR))
+
+parking: build
+	$(HUB) parking $(if $(ALL),--all)
+
+secrets: build
+	$(HUB) secret list
+
+skill: build
+	$(HUB) skill show
+
+skill-install: build
+	$(HUB) skill install $(if $(PROJECT),--project $(PROJECT),--user)
