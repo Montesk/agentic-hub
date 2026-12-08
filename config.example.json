@@ -1,0 +1,28 @@
+{
+  "$schema": "./config.schema.json",
+  "schemaVersion": 1,
+  "root": "C:/Users/you/projects",
+  "projects": {
+    "agentic-hub": {
+      "path": "github.com/you/agentic-hub",
+      "repository": "https://github.com/you/agentic-hub",
+      "description": "The hub itself: where the projects are, the chats between them, the parking.",
+      "purposes": ["where a project is", "how projects talk to each other"]
+    },
+    "orbit": {
+      "path": "apps/orbit",
+      "repository": "https://github.com/you/orbit",
+      "description": "A browser game and its website.",
+      "purposes": ["the rules and the physics of the game", "the website"],
+      "delegates": {
+        "deploy": "web-deploy"
+      }
+    },
+    "web-deploy": {
+      "path": "services/web-deploy",
+      "description": "Keeps the servers alive: backups, monitoring, deploys.",
+      "purposes": ["deploy to staging and to production", "the state of the network"],
+      "rulesPriority": "project-only"
+    }
+  }
+}

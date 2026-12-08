@@ -1,0 +1,121 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Montesk/agentic-hub/blob/master/config.schema.json",
+  "title": "The configuration of the agentic hub",
+  "description": "The shape of config.json (tracked, the same on every machine) and of the local file config.<name>.<env>.json (git-ignored: the root folder and the projects of one machine). The local file is laid over config.json: a key of the local file replaces the same key of config.json. The hub tool checks the merged result: hub check.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Points the IDE at this schema: ./config.schema.json"
+    },
+    "schemaVersion": {
+      "const": 1,
+      "description": "The version of this shape. The tool refuses a file of another version."
+    },
+    "name": {
+      "allOf": [{ "$ref": "#/definitions/id" }],
+      "description": "The name of the hub. It names the local file: config.<name>.<env>.json. Belongs in config.json."
+    },
+    "repository": {
+      "type": "string",
+      "format": "uri",
+      "description": "Where the repository of the hub is."
+    },
+    "root": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The folder that holds the projects of the local machine, as a full path. A relative path of a project is under it. Belongs in the local file."
+    },
+    "defaultRulesPriority": {
+      "allOf": [{ "$ref": "#/definitions/rulesPriority" }],
+      "description": "The rules priority of a project that sets none. Without it: project-wins-on-conflict."
+    },
+    "communication": {
+      "$ref": "#/definitions/communication"
+    },
+    "projects": {
+      "type": "object",
+      "description": "The projects of the local machine, by id. Belongs in the local file.",
+      "propertyNames": { "$ref": "#/definitions/id" },
+      "additionalProperties": { "$ref": "#/definitions/project" }
+    }
+  },
+  "definitions": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "Lower-case letters, digits and dashes."
+    },
+    "rulesPriority": {
+      "description": "Which rules an agent follows in a project when the rules of the hub and the rules of the project disagree. hub-wins-on-conflict: both apply, the hub wins. project-wins-on-conflict: both apply, the project wins. project-only: only the rules of the project apply. ask-in-session: the agent asks the user, and the answer holds for that session. A project without rules of its own simply follows the hub.",
+      "enum": ["hub-wins-on-conflict", "project-wins-on-conflict", "project-only", "ask-in-session"]
+    },
+    "communication": {
+      "type": "object",
+      "description": "How agents of different projects reach each other.",
+      "additionalProperties": false,
+      "required": ["type", "chatsDir", "parkingDir", "dropsDir"],
+      "properties": {
+        "type": {
+          "enum": ["fs"],
+          "description": "fs: files on the local machine. The only kind today."
+        },
+        "chatsDir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The folder of the chats: one append-only file per chat. A relative path is under the folder of the hub."
+        },
+        "parkingDir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The folder of the parking: where waiting sessions leave their tickets. A relative path is under the folder of the hub."
+        },
+        "dropsDir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The folder of the drops: where a secret waits for the project it is handed to. It must be a folder that git ignores. A relative path is under the folder of the hub."
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "description": "What the hub knows about one project: only what the project cannot say about itself. Stack, rules and commands are in the README.md and AGENTS.md of the project.",
+      "additionalProperties": false,
+      "required": ["path", "description"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The folder of the project: a full path, or a path under root. Forward slashes work on Windows too."
+        },
+        "repository": {
+          "type": "string",
+          "format": "uri",
+          "description": "Where the repository of the project is."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the project is, in one line."
+        },
+        "purposes": {
+          "type": "array",
+          "description": "What to ask the agents of this project about. In A2A words: the skills of an agent card.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "rulesPriority": {
+          "allOf": [{ "$ref": "#/definitions/rulesPriority" }],
+          "description": "The rules priority of this project. Without it: defaultRulesPriority."
+        },
+        "delegates": {
+          "type": "object",
+          "description": "The tasks this project hands to another project: the task, then the id of the project that does it. Example: { \"deploy\": \"web-deploy\" }.",
+          "additionalProperties": { "$ref": "#/definitions/id" }
+        }
+      }
+    }
+  }
+}

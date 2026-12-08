@@ -1,0 +1,44 @@
+# golangci-lint v2 config. Run it from the repo root: make lint
+# (Docker image golangci/golangci-lint, pinned in the Makefile: no system install).
+version: "2"
+
+run:
+  timeout: 5m
+
+issues: # show every finding, not the first few of each kind
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - nlreturn # an empty line before return, break and continue that follow other statements
+    - noctx
+    - revive
+    - unconvert
+    - unparam
+    - whitespace # no empty line at the start or the end of a block
+    - wsl_v5 # an empty line after a block, such as after `if err != nil { return err }`: make lint-fix adds them
+  settings:
+    gosec:
+      excludes:
+        # G304, a file opened by a path that is a variable: the hub opens the files its configuration and its
+        # command line name. That is its job. The ids that become file names are checked where they come in.
+        - G304
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go # tests write temp files with ordinary modes and read what they wrote
+        linters: [gosec]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

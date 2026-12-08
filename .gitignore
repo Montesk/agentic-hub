@@ -3,10 +3,16 @@ tmp/
 *.pem
 *.key
 .idea/
-
-# Rust build output, and downloaded third-party files (xray.exe, wintun.dll)
-/target/
-/bin/
 *.iml
+
+# Go: build output (make build) and vendored modules (go mod vendor, local only)
+/build/
+/vendor/
+
+# What the hub writes while it works: the chats between projects and the parking.
+# The drops of secrets are under secrets/, above.
+/chats/
+/parking/
+
 # Local configs with the paths of the local machine: config.<project>.<env>.json (see README)
 /config.*.*.json
