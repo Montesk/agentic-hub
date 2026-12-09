@@ -114,6 +114,7 @@ waits until a chat of its project has news for it.
 
 ```
 hub park [--note "..."] [--session "<the name its own tool gives it>"] [--wait 110m] [--fresh 24h]
+hub unpark [<session> | <project>]... [--all] [--reason "..."]
 hub parking [--project <id>] [--all]
 ```
 
@@ -140,6 +141,30 @@ Where a session starts to read a chat:
 The last line is what makes a chat harmless once it is forgotten: nothing has to be closed or cleaned. A chat
 that nobody writes to calls nobody, and a new session is not woken by what was said last week.
 
+### Unpark
+
+Waiting is not free. A wait costs nothing while it lasts, but every end of a wait is a turn of the agent behind
+it: when there is news, and also when the limit passes and the agent parks again. A session that need not wait
+is unparked.
+
+```
+hub unpark                  # your own session
+hub unpark orbit.k3f9q2     # one session, as hub parking shows it
+hub unpark orbit            # every session of a project
+hub unpark --all            # every session; make unpark does the same from a terminal, with no agent
+```
+
+- A session that waits leaves at its next look, within a few seconds. Its `hub park` ends with `unparked: ...`,
+  and its agent does not park again until it is told to.
+- A session that works on news is not waiting. The request waits for it: its next `hub park` ends at once, in
+  the same way.
+- The request is a line in the journal of the session (`unpark`), written by whoever asks. The session answers
+  it by leaving with the reason `unparked`. A request holds until it is answered, so it is not lost when a wait
+  ends for another reason at the same moment. One request ends one wait: told to park again, the session parks.
+- A request is not a sign of life of the session: the time of its journal stays what it was.
+- `unpark` without a name is for the session that runs it. With a name or `--all` it needs no session, so the
+  user can run it directly.
+
 ```
 parking/<project>/<id>.jsonl        the journal of one session: one JSON line per event
 ```
@@ -148,6 +173,9 @@ parking/<project>/<id>.jsonl        the journal of one session: one JSON line pe
 {"event":"parked","at":"2026-12-08T22:00:00+03:00","ticket":{"project":"web-deploy","id":"m7c2xa","session":"Release engineer","agent":"claude","dir":"...","note":"waiting for deploy requests","refs":{"claude-session":"..."}}}
 {"event":"called","at":"2026-12-08T23:00:00+03:00","news":[{"topic":"2026-12-08-orbit+web-deploy-staging-deploy","first":1,"last":1}]}
 {"event":"left","at":"2026-12-08T23:30:00+03:00","reason":"no news"}
+{"event":"parked","at":"2026-12-08T23:30:05+03:00","ticket":{...}}
+{"event":"unpark","at":"2026-12-08T23:40:00+03:00","reason":"review complete"}
+{"event":"left","at":"2026-12-08T23:40:02+03:00","reason":"unparked"}
 ```
 
 The `called` lines are also the place of the session in each chat: `last` is the last message it has seen there.
@@ -157,7 +185,7 @@ To the parking a chat is a topic with numbered messages, and nothing more.
 |---|---|
 | `parked` | it waits, and it gave a sign of life within the last minute |
 | `called` | news was handed to it and it works on it |
-| `left` | it stopped waiting by itself: the limit passed, or the command was stopped |
+| `left` | it stopped waiting: the limit passed, it was unparked, or the command was stopped |
 | `lost` | parked but silent for more than a minute, or called and not back for more than two hours: the session was closed or killed |
 
 The sign of life is the time of the last change of the journal: a waiting session renews it on every look. The

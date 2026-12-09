@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Montesk/agentic-hub/internal/config"
 	"github.com/Montesk/agentic-hub/internal/parking"
+	"github.com/Montesk/agentic-hub/internal/party"
 )
 
 // defaultWait fits under the 30 minutes an agent's shell tool gives a background command by default.
@@ -78,18 +82,26 @@ far each one has read. Run it in the background with a long limit, do the work w
 				Sleep:  d.Sleep,
 			}
 
-			news, err := waiter.Wait(cmd.Context(), ticket, wait)
+			end, err := waiter.Wait(cmd.Context(), ticket, wait)
 			if err != nil {
 				return err
 			}
 
-			if len(news) == 0 {
+			if end.Unparked {
+				fmt.Fprintf(out, "unparked: you were asked at %s to stop waiting%s\n",
+					end.Asked.In(d.Now().Location()).Format(timeForm), because(end.Reason))
+				fmt.Fprintln(out, "Do not park again until you are told to.")
+
+				return nil
+			}
+
+			if len(end.News) == 0 {
 				fmt.Fprintf(out, "no news in %s. Park again to keep waiting.\n", wait)
 
 				return nil
 			}
 
-			for _, n := range news {
+			for _, n := range end.News {
 				fmt.Fprintf(out, "news: %s (%s)\n", n.Topic, messages(n))
 			}
 
@@ -120,6 +132,201 @@ func messages(n parking.News) string {
 	}
 
 	return fmt.Sprintf("messages %d-%d", n.First, n.Last)
+}
+
+// because puts a reason behind a sentence, when there is one.
+func because(reason string) string {
+	if reason == "" {
+		return ""
+	}
+
+	return ": " + reason
+}
+
+// hub unpark: a session stops waiting, by itself or because it is asked to.
+func newUnparkCommand(d Deps, opts *options) *cobra.Command {
+	var (
+		who    whoFlags
+		all    bool
+		reason string
+	)
+
+	cmd := &cobra.Command{
+		Use:   "unpark [<session> | <project>]...",
+		Short: "stop waiting at the hub: your own session, or the sessions you name, so that nothing is spent on waiting",
+		Long: `A parked session costs a turn of its agent every time its wait ends. unpark ends the waiting.
+
+  hub unpark                  your own session
+  hub unpark orbit.k3f9q2     one session, as hub parking shows it
+  hub unpark orbit            every session of a project
+  hub unpark --all            every session
+
+A session that waits leaves within a few seconds, and its hub park says that it was unparked. A session that
+works on news is told when it parks next: that park ends at once. Either way its agent does not park again
+until it is told to.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := opts.load(d)
+			if err != nil {
+				return err
+			}
+
+			if all && len(args) > 0 {
+				return errors.New("name sessions or projects, or say --all, not both")
+			}
+
+			lot := parkingLot(d, cfg)
+
+			spots, err := lot.Spots()
+			if err != nil {
+				return err
+			}
+
+			out := cmd.OutOrStdout()
+
+			if !all && len(args) == 0 {
+				self, err := who.party(d, cfg)
+				if err != nil {
+					return err
+				}
+
+				return unparkSelf(out, lot, spots, self, reason)
+			}
+
+			targets, err := unparkTargets(cfg, spots, args)
+			if err != nil {
+				return err
+			}
+
+			if len(targets) == 0 {
+				_, err := fmt.Fprintln(out, "nobody is parked")
+
+				return err
+			}
+
+			for _, spot := range targets {
+				if err := unparkOther(out, lot, spot, reason); err != nil {
+					return err
+				}
+			}
+
+			return nil
+		},
+	}
+	who.add(cmd)
+	cmd.Flags().BoolVar(&all, "all", false, "every session that waits or works on news")
+	cmd.Flags().StringVar(&reason, "reason", "", "why, in a few words: the sessions are told")
+
+	return cmd
+}
+
+// unparkTargets returns the sessions the arguments name: a session as <project>.<id>, or a project for all of
+// its sessions that wait or work on news. Without arguments it is every such session.
+func unparkTargets(cfg *config.Loaded, spots []parking.Spot, args []string) ([]parking.Spot, error) {
+	var targets []parking.Spot
+
+	if len(args) == 0 {
+		for _, spot := range spots {
+			if waits(spot) {
+				targets = append(targets, spot)
+			}
+		}
+
+		return targets, nil
+	}
+
+	for _, arg := range args {
+		if !strings.Contains(arg, party.Sep) {
+			if _, err := cfg.Project(arg); err != nil {
+				return nil, err
+			}
+
+			for _, spot := range spots {
+				if spot.Project == arg && waits(spot) {
+					targets = append(targets, spot)
+				}
+			}
+
+			continue
+		}
+
+		session, err := party.Parse(arg)
+		if err != nil {
+			return nil, err
+		}
+
+		// A session that is named is answered also when it does not wait: its line says so.
+		spot := parking.Spot{Ticket: parking.Ticket{Party: session}}
+
+		for _, known := range spots {
+			if known.Party == session {
+				spot = known
+			}
+		}
+
+		targets = append(targets, spot)
+	}
+
+	return targets, nil
+}
+
+// waits reports whether the session waits, or works on news and will wait again.
+func waits(spot parking.Spot) bool {
+	return spot.State == parking.Parked || spot.State == parking.Called
+}
+
+// unparkOther asks another session to stop waiting, and says what will happen.
+func unparkOther(out io.Writer, lot parking.Lot, spot parking.Spot, reason string) error {
+	if !waits(spot) {
+		_, err := fmt.Fprintf(out, "%s: is not parked\n", spot)
+
+		return err
+	}
+
+	if err := lot.Unpark(spot.Party, reason); err != nil {
+		return err
+	}
+
+	then := "it waits: its wait ends within a few seconds"
+	if spot.State == parking.Called {
+		then = "it works on news: its next park ends at once"
+	}
+
+	_, err := fmt.Fprintf(out, "%s: asked to stop waiting; %s\n", spot, then)
+
+	return err
+}
+
+// unparkSelf ends the waiting of the session that runs the command. A wait that runs is asked to stop, so
+// that the hub park of the session ends by itself. A session that works on news has no wait to end: it leaves.
+func unparkSelf(out io.Writer, lot parking.Lot, spots []parking.Spot, self party.Party, reason string) error {
+	state := parking.Left
+
+	for _, spot := range spots {
+		if spot.Party == self {
+			state = spot.State
+		}
+	}
+
+	switch state {
+	case parking.Parked:
+		if err := lot.Unpark(self, reason); err != nil {
+			return err
+		}
+
+		fmt.Fprintf(out, "%s: unparked; your hub park ends within a few seconds\n", self)
+	case parking.Called:
+		if err := lot.Leave(self, parking.ReasonUnparked); err != nil {
+			return err
+		}
+
+		fmt.Fprintf(out, "%s: unparked\n", self)
+	default:
+		fmt.Fprintf(out, "%s: is not parked\n", self)
+	}
+
+	_, err := fmt.Fprintln(out, "Do not park again until you are told to.")
+
+	return err
 }
 
 // hub parking: who waits at the hub.

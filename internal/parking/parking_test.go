@@ -111,12 +111,39 @@ func ticket(p party.Party) Ticket {
 		Note: "waiting for deploy requests", Refs: map[string]string{"claude-session": "abc-123"}}
 }
 
-// wait parks the session for up to an hour.
-func (t *parkingSuite) wait(p party.Party) []News {
-	news, err := t.waiter.Wait(context.Background(), ticket(p), time.Hour)
+// outcome parks the session for up to an hour and returns how the wait ended.
+func (t *parkingSuite) outcome(p party.Party) Outcome {
+	out, err := t.waiter.Wait(context.Background(), ticket(p), time.Hour)
 	t.Require().NoError(err)
 
-	return news
+	return out
+}
+
+// wait parks a session that nobody asks to stop, and returns the news it was handed.
+func (t *parkingSuite) wait(p party.Party) []News {
+	out := t.outcome(p)
+	t.False(out.Unparked)
+
+	return out.News
+}
+
+// journal returns the lines of the session's journal, without the time of each.
+func (t *parkingSuite) journal(p party.Party) []string {
+	events, err := readEvents(filepath.Join(t.lot.Dir, p.Project, p.ID+".jsonl"))
+	t.Require().NoError(err)
+
+	var lines []string
+
+	for _, e := range events {
+		line := e.Event
+		if e.Reason != "" {
+			line += ": " + e.Reason
+		}
+
+		lines = append(lines, line)
+	}
+
+	return lines
 }
 
 // spot returns the spot of a session.
@@ -304,10 +331,10 @@ func (t *parkingSuite) TestWaitIsEndedByNewsThatComesLater() {
 }
 
 func (t *parkingSuite) TestWaitGivesUpWhenThereIsNoNews() {
-	news, err := t.waiter.Wait(context.Background(), ticket(e1), 25*time.Minute)
+	out, err := t.waiter.Wait(context.Background(), ticket(e1), 25*time.Minute)
 
 	t.Require().NoError(err)
-	t.Empty(news)
+	t.Equal(Outcome{}, out, "no news, and nobody asked it to stop")
 	t.Equal(25, t.sleeps, "it looked once a minute for 25 minutes")
 	t.Equal(Left, t.spot(e1).State)
 }
@@ -321,20 +348,20 @@ func (t *parkingSuite) TestWaitLeavesTheParkingWhenItIsInterrupted() {
 		return nil
 	}
 
-	news, err := t.waiter.Wait(context.Background(), ticket(e1), time.Hour)
+	out, err := t.waiter.Wait(context.Background(), ticket(e1), time.Hour)
 
 	t.Require().ErrorIs(err, context.Canceled)
-	t.Empty(news)
+	t.Equal(Outcome{}, out, "no news, and nobody asked it to stop")
 	t.Equal(Left, t.spot(e1).State, "it said that it left, so it is not shown as lost")
 }
 
 func (t *parkingSuite) TestWaitLeavesTheParkingWhenTheSourceFails() {
 	t.board.err = errors.New("the chats cannot be read")
 
-	news, err := t.waiter.Wait(context.Background(), ticket(e1), time.Hour)
+	out, err := t.waiter.Wait(context.Background(), ticket(e1), time.Hour)
 
 	t.Require().ErrorContains(err, "the chats cannot be read")
-	t.Empty(news)
+	t.Equal(Outcome{}, out, "no news, and nobody asked it to stop")
 	t.Equal(Left, t.spot(e1).State)
 }
 
@@ -399,6 +426,111 @@ func (t *parkingSuite) TestTheSourceIsAskedForTheReaderWithWhatItHasSeen() {
 
 	t.Require().Len(t.board.asked, 1)
 	t.True(t.board.asked[0].since.Equal(t.now.Add(-DefaultFresh)))
+}
+
+// --- a request to stop waiting
+
+func (t *parkingSuite) TestARequestToStopEndsTheWait() {
+	t.onSleep = func(n int) error {
+		if n == 2 {
+			t.Require().NoError(t.lot.Unpark(e1, "  review complete "))
+		}
+
+		return nil
+	}
+
+	asked := t.now.Add(2 * time.Minute)
+	out := t.outcome(e1)
+
+	t.True(out.Unparked)
+	t.Equal("review complete", out.Reason)
+	t.True(out.Asked.Equal(asked))
+	t.Empty(out.News)
+	t.Equal(2, t.sleeps, "it left at its next look")
+	t.Equal(Left, t.spot(e1).State)
+	t.Equal([]string{"parked", "unpark: review complete", "left: unparked"}, t.journal(e1))
+}
+
+// A session that works on news is not waiting. The request waits for it, and ends its next wait before it begins.
+func (t *parkingSuite) TestARequestToAWorkingSessionEndsItsNextWaitAtOnce() {
+	t.board.last[deploy] = 1
+	t.wait(e1)
+	t.Require().NoError(t.lot.Unpark(e1, ""))
+	t.Equal(Called, t.spot(e1).State, "a request does not change what the session does")
+
+	t.board.asked = nil
+	out := t.outcome(e1)
+
+	t.True(out.Unparked)
+	t.Empty(out.Reason)
+	t.Zero(t.sleeps)
+	t.Empty(t.board.asked, "the source was not asked")
+	t.Equal([]string{"parked", "called", "unpark", "left: unparked"}, t.journal(e1), "it did not park")
+	t.Equal(Left, t.spot(e1).State)
+}
+
+// A request holds until the session answers it. One request ends one wait.
+func (t *parkingSuite) TestARequestIsAnsweredOnce() {
+	t.Require().NoError(t.lot.Park(ticket(e1)))
+	t.Require().NoError(t.lot.Unpark(e1, "enough"))
+
+	t.True(t.outcome(e1).Unparked)
+
+	out, err := t.waiter.Wait(context.Background(), ticket(e1), time.Minute)
+
+	t.Require().NoError(err)
+	t.Equal(Outcome{}, out, "the next wait is a wait like any other")
+	t.Equal(1, t.sleeps)
+}
+
+// A waiter that did not see the request, and left for a reason of its own, has not answered it.
+func (t *parkingSuite) TestARequestOutlivesAWaiterThatDidNotSeeIt() {
+	t.Require().NoError(t.lot.Park(ticket(e1)))
+	t.Require().NoError(t.lot.Unpark(e1, "enough"))
+	t.Require().NoError(t.lot.Leave(e1, "no news"))
+
+	request, err := t.lot.Asked(e1)
+	t.Require().NoError(err)
+	t.Require().NotNil(request)
+	t.Equal("enough", request.Reason)
+
+	t.True(t.outcome(e1).Unparked)
+
+	request, err = t.lot.Asked(e1)
+	t.Require().NoError(err)
+	t.Nil(request, "now it is answered")
+}
+
+func (t *parkingSuite) TestARequestComesBeforeNews() {
+	t.board.last[deploy] = 1
+	t.Require().NoError(t.lot.Park(ticket(e1)))
+	t.Require().NoError(t.lot.Unpark(e1, ""))
+
+	t.True(t.outcome(e1).Unparked)
+	t.Equal([]News{{Topic: deploy, First: 1, Last: 1}}, t.wait(e1), "the news is still there when it parks again")
+}
+
+// Only the session itself says that it is alive.
+func (t *parkingSuite) TestARequestIsNoSignOfLife() {
+	t.Require().NoError(t.lot.Park(ticket(e1)))
+	t.now = t.now.Add(DefaultStale + time.Second)
+	t.Equal(Lost, t.spot(e1).State)
+
+	t.Require().NoError(t.lot.Unpark(e1, ""))
+
+	t.Equal(Lost, t.spot(e1).State)
+	t.True(t.spot(e1).Alive.Equal(t.now.Add(-DefaultStale - time.Second)))
+}
+
+func (t *parkingSuite) TestOnlyASessionThatParkedCanBeAskedToStop() {
+	t.Require().ErrorContains(t.lot.Unpark(e1, ""), "web-deploy.e1 never parked")
+	t.Require().ErrorContains(t.lot.Unpark(party.Party{Project: "web-deploy", ID: "../x"}, ""), "id")
+	t.NoDirExists(t.lot.Dir, "nothing was written")
+
+	request, err := t.lot.Asked(e1)
+
+	t.Require().NoError(err)
+	t.Nil(request)
 }
 
 func (t *parkingSuite) TestTheRealPauseEndsWithTheContext() {

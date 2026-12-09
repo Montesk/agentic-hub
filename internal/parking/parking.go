@@ -11,12 +11,17 @@
 // The time of the last change of a journal is the session's sign of life: a waiting session renews it on every
 // look. A session that is parked by its journal but gave no sign for Stale is lost: closed or killed. So is a
 // session that was handed news and wrote nothing for Busy.
+//
+// A wait costs nothing while it lasts, but every end of a wait is a turn of the agent behind it. So a session
+// can be asked to stop waiting: the request is a line in its journal, written by anybody. The session answers it
+// by leaving, in the wait that runs or at the start of its next one, and the request holds until it is answered.
 package parking
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,8 +35,12 @@ import (
 const (
 	EventParked = "parked" // the session began to wait; the line carries its ticket
 	EventCalled = "called" // news was handed to it; the line carries the news
-	EventLeft   = "left"   // it stopped waiting by itself; the line carries the reason
+	EventLeft   = "left"   // it stopped waiting; the line carries the reason
+	EventUnpark = "unpark" // it was asked to stop waiting; the line carries the reason of the one who asked
 )
+
+// ReasonUnparked is the reason a session leaves with when it answers a request to stop waiting.
+const ReasonUnparked = "unparked"
 
 // State is what a session does now, read from its journal.
 type State string
@@ -131,6 +140,58 @@ func (l Lot) Called(p party.Party, news []News) error {
 // Leave writes down that the session stopped waiting, and why.
 func (l Lot) Leave(p party.Party, reason string) error {
 	return l.record(p, Event{Event: EventLeft, Reason: reason})
+}
+
+// Unpark asks the session to stop waiting: the request goes into its journal, where its waiter finds it. It is
+// not a sign of life of the session, so the time of the journal stays what it was.
+func (l Lot) Unpark(p party.Party, reason string) error {
+	if err := p.Check(); err != nil {
+		return err
+	}
+
+	path := l.journal(p)
+
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%s never parked", p)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if err := l.add(p, Event{Event: EventUnpark, Reason: strings.TrimSpace(reason)}); err != nil {
+		return err
+	}
+
+	return os.Chtimes(path, info.ModTime(), info.ModTime())
+}
+
+// Asked returns the request to stop waiting that the session has not answered yet; nil when there is none. A
+// session answers a request by leaving with ReasonUnparked. Whatever else it does meanwhile does not answer it,
+// so a request also reaches a session that was working, or that left for another reason, when it parks next.
+func (l Lot) Asked(p party.Party) (*Event, error) {
+	events, err := readEvents(l.journal(p))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var asked *Event
+
+	for i, e := range events {
+		switch {
+		case e.Event == EventUnpark:
+			asked = &events[i]
+		case e.Event == EventLeft && e.Reason == ReasonUnparked:
+			asked = nil
+		}
+	}
+
+	return asked, nil
 }
 
 // Seen returns how far the session has read: by topic, the number of the last message it was handed. A session
@@ -273,7 +334,17 @@ func readEvents(path string) ([]Event, error) {
 	return events, nil
 }
 
+// record adds an event the session itself wrote, which is also a sign of its life.
 func (l Lot) record(p party.Party, e Event) error {
+	if err := l.add(p, e); err != nil {
+		return err
+	}
+
+	return l.Beat(p) // the sign of life follows the Lot's clock, not the disk's
+}
+
+// add writes one event at the end of the session's journal, with one write.
+func (l Lot) add(p party.Party, e Event) error {
 	e.At = l.now().Truncate(time.Second)
 
 	line, err := json.Marshal(e)
@@ -291,11 +362,7 @@ func (l Lot) record(p party.Party, e Event) error {
 		return err
 	}
 
-	if err := writeAndClose(f, string(line)+"\n"); err != nil {
-		return err
-	}
-
-	return l.Beat(p) // the sign of life follows the Lot's clock, not the disk's
+	return writeAndClose(f, string(line)+"\n")
 }
 
 func (l Lot) journal(p party.Party) string {
@@ -336,12 +403,30 @@ type Waiter struct {
 	Sleep func(ctx context.Context, d time.Duration) error
 }
 
-// Wait parks the session and asks the source until it has news for it, the limit passes or ctx ends.
-// It returns the news, and none when the limit passed. When ctx ends it returns ctx's error.
-// Every way out is written into the journal: called, or left with the reason.
-func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) ([]News, error) {
+// Outcome is how a wait ended: with news, with a request to stop waiting, or, when it holds neither, because
+// the limit passed.
+type Outcome struct {
+	News     []News    // what was handed to the session
+	Unparked bool      // the session was asked to stop waiting, and left
+	Reason   string    // the reason of the one who asked, when one was given
+	Asked    time.Time // when it was asked
+}
+
+// Wait parks the session and asks the source until it has news for it, the session is asked to stop waiting,
+// the limit passes or ctx ends. When ctx ends it returns ctx's error. A request to stop that the session has
+// not answered yet ends the wait before it begins, and comes before news. Every way out is written into the
+// journal: called, or left with the reason.
+func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) (Outcome, error) {
+	if err := t.Check(); err != nil {
+		return Outcome{}, err
+	}
+
+	if out, asked, err := w.asked(t); asked || err != nil {
+		return out, err
+	}
+
 	if err := w.Lot.Park(t); err != nil {
-		return nil, err
+		return Outcome{}, err
 	}
 
 	every, fresh, sleep := w.Every, w.Fresh, w.Sleep
@@ -359,32 +444,56 @@ func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) ([]News
 
 	seen, err := w.Lot.Seen(t.Party)
 	if err != nil {
-		return nil, w.leave(t, "error", err)
+		return Outcome{}, w.leave(t, "error", err)
 	}
 
 	deadline := w.Lot.now().Add(limit)
 	for {
+		out, asked, err := w.asked(t)
+		if err != nil {
+			return Outcome{}, w.leave(t, "error", err)
+		}
+
+		if asked {
+			return out, nil
+		}
+
 		news, err := w.Source.Unseen(t.Party, seen, w.Lot.now().Add(-fresh))
 		if err != nil {
-			return nil, w.leave(t, "error", err)
+			return Outcome{}, w.leave(t, "error", err)
 		}
 
 		if len(news) > 0 {
-			return news, w.Lot.Called(t.Party, news)
+			return Outcome{News: news}, w.Lot.Called(t.Party, news)
 		}
 
 		if !w.Lot.now().Before(deadline) {
-			return nil, w.Lot.Leave(t.Party, "no news")
+			return Outcome{}, w.Lot.Leave(t.Party, "no news")
 		}
 
 		if err := w.Lot.Beat(t.Party); err != nil {
-			return nil, w.leave(t, "error", err)
+			return Outcome{}, w.leave(t, "error", err)
 		}
 
 		if err := sleep(ctx, every); err != nil {
-			return nil, w.leave(t, "interrupted", err)
+			return Outcome{}, w.leave(t, "interrupted", err)
 		}
 	}
+}
+
+// asked answers a request to stop waiting, when there is one: the session leaves. It reports whether there
+// was one.
+func (w Waiter) asked(t Ticket) (Outcome, bool, error) {
+	request, err := w.Lot.Asked(t.Party)
+	if err != nil || request == nil {
+		return Outcome{}, false, err
+	}
+
+	if err := w.Lot.Leave(t.Party, ReasonUnparked); err != nil {
+		return Outcome{}, false, err
+	}
+
+	return Outcome{Unparked: true, Reason: request.Reason, Asked: request.At}, true, nil
 }
 
 // leave writes the reason into the journal and returns the error that ended the wait.

@@ -23,7 +23,7 @@ VERSION := $(shell git describe --tags --always --dirty)
 COMMIT  := $(shell git rev-parse HEAD)
 LDFLAGS := -s -w -X $(PKG)/internal/version.Version=$(VERSION) -X $(PKG)/internal/version.Commit=$(COMMIT)
 
-.PHONY: help check tidy gen lint lint-fix test test-host build doctor projects chats parking secrets skill skill-install
+.PHONY: help check tidy gen lint lint-fix test test-host build doctor projects chats parking unpark secrets skill skill-install
 
 help:
 	$(info --- the iteration: between two features, and before every commit and push)
@@ -40,6 +40,7 @@ help:
 	$(info make projects                    - the projects the hub knows)
 	$(info make chats [FOR=project]         - the chats, the newest message first)
 	$(info make parking [ALL=1]             - the sessions that wait at the hub; ALL=1 also the ones that left)
+	$(info make unpark [WHO=name]           - every session stops waiting; WHO is one session or one project)
 	$(info make secrets                     - the secrets that wait to be taken: names only)
 	$(info make skill                       - print the skill that teaches an agent to use the hub)
 	$(info make skill-install [PROJECT=id]  - install it for every project of this user, or for one project)
@@ -88,6 +89,9 @@ chats: build
 
 parking: build
 	$(HUB) parking $(if $(ALL),--all)
+
+unpark: build
+	$(HUB) unpark $(if $(WHO),$(WHO),--all)
 
 secrets: build
 	$(HUB) secret list

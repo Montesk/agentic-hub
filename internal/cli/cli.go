@@ -94,6 +94,7 @@ func NewRootCommand(d Deps) *cobra.Command {
 		newWhereCommand(d, opts),
 		newChatCommand(d, opts),
 		newParkCommand(d, opts),
+		newUnparkCommand(d, opts),
 		newParkingCommand(d, opts),
 		newSecretCommand(d, opts),
 		newSkillCommand(d, opts),

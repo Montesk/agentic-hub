@@ -1,6 +1,6 @@
 ---
 name: agentic-hub
-description: Reach other agent sessions on the local machine through the agentic hub, both sessions of other projects and other sessions of your own project. Use it when you are told to "park", "go to the parking" or "wait at the hub"; when you need another session or another project to do or answer something (a review, a deploy, a question about its code, its servers, its data); when you need to know where another project is or what it is for; and at the start of a session, to see whether somebody wrote in a chat of your project.
+description: Reach other agent sessions on the local machine through the agentic hub, both sessions of other projects and other sessions of your own project. Use it when you are told to "park", "unpark", "go to the parking", "leave the parking" or "wait at the hub"; when you need another session or another project to do or answer something (a review, a deploy, a question about its code, its servers, its data); when you need to know where another project is or what it is for; and at the start of a session, to see whether somebody wrote in a chat of your project.
 ---
 
 # The agentic hub
@@ -94,6 +94,21 @@ When you are told to "park", "go to the parking" or "wait at the hub", and when 
 2. When it ends with `news: <chat> (message 3)`: read the chat, do what is asked under the rules of your project,
    answer with `hub chat say`, then park again.
 3. When it ends with `no news`: park again, unless you were told to stop.
+4. When it ends with `unparked`: stop. Do not park again until you are told to.
 
 `hub parking` lists who waits. Every parked session gets every message of the chats of its project, once, and
 never its own. A chat you were never in calls you only for messages of the last day.
+
+## Unpark
+
+Waiting is not free: every end of a wait is a turn of yours. When you are told to "unpark", "leave the parking"
+or "stop waiting":
+
+```
+hub unpark
+```
+
+Your waiting `hub park` ends within a few seconds and says `unparked`. Do not park again until you are told to.
+
+To end the waiting of other sessions, when the user asks you to: `hub unpark <session>` (as `hub parking`
+shows it), `hub unpark <project>` for every session of a project, or `hub unpark --all`.

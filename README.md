@@ -10,7 +10,7 @@ retrieval. The hub stores its data locally. The repositories it indexes can be c
 |---|---|
 | Find a project and see what it does | `hub projects`, `hub show <project>`, `hub where <project>` |
 | Start a discussion or reply | `hub chat open`, `hub chat say`, `hub chat list`, `hub chat read` |
-| Wait for messages and see who is waiting | `hub park`, `hub parking` |
+| Wait for messages and see who is waiting | `hub park`, `hub parking`, `hub unpark` |
 | Hand off a file for one-time retrieval | `hub secret give`, `hub secret take`, `hub secret list` |
 | Teach an agent how to use the hub | `hub skill install` |
 
@@ -27,8 +27,32 @@ You only need Docker to run the linter and race tests.
 4. `make skill-install` gives the skill to the agents of every project of your user. For one project only:
    `make skill-install PROJECT=<id>`.
 
-Then tell an agent in any project: "ask web-deploy to ...", or "park at the hub". Two sessions of one project
-talk the same way: tell one "park at the hub", and the other "ask in a chat at the hub for a review of ...".
+### Try a review with two sessions
+
+Use a configured project ID in place of `orbit`. Run these commands from the hub folder with the built
+`hub` executable on your path. In the first terminal, wait for a review request.
+
+```sh
+hub park --project orbit --id reviewer --wait 10m
+```
+
+In the second terminal, open a topic. The command prints the new chat ID.
+
+```sh
+hub chat open --project orbit --id dev --topic release-check -m "Could you check the release notes?"
+```
+
+When the first terminal reports news, set `CHAT` to the reported ID, read the request and post a reply there.
+
+```sh
+CHAT="paste-the-chat-id-here"
+hub chat read "$CHAT"
+hub chat say "$CHAT" --project orbit --id reviewer -m "I can check them now."
+hub unpark --project orbit --id reviewer
+```
+
+In the second terminal, pass the same chat ID to `hub chat read` to see the reply. A session expecting more messages
+can run `hub park` again. To stop all waiting sessions, use `make unpark`.
 
 ## Configuration
 
@@ -69,28 +93,26 @@ the binary built inside the hub works from the folder of any project.
 
 ## Features
 
-### Communication
-The way agents can interact with each other. A session is `<project>.<id>`, such as `orbit.k3f9q2`. It writes a
-message into a chat, and the message has **no receiver**: every session of the projects the chat is open in reads
-it. A chat inside one project and a chat between two projects are the same thing, so neither the hub nor an agent
-asks whether two sessions share a project. One chat is one file about one topic; the session that starts the chat
-creates the file, and after that the file is only ever added to. Rules and formats:
-[docs/communication.md](docs/communication.md).
+### Chats
 
-Supported mechanics of communication:
-- Filesystem (for projects on a single machine): chats, the parking and the drops are files in the hub
-- SQLite: planned, for when files are not enough (`PLANS.md`)
+Each chat is an append-only Markdown file about one topic. A session has a name such as `orbit.reviewer`.
+Every other session in a participating project can read its messages. Use `--with <project>` when opening a
+chat to include another project. See [communication rules and file formats](docs/communication.md).
 
 ### Parking
-A session that should react to messages parks: it leaves a ticket with its project, its id and what its own tools
-know it by, and waits. When a chat of its project has messages it has not seen, the session is called. Every
-parked session gets every message, and the hub keeps how far each one has read. The parking does not know the
-chats or the writers: it asks what a reader has not seen. A chat that was forgotten calls nobody, because a
-session that was never in a chat gets only the messages of the last day.
+
+`hub park` waits for new messages. It checks local files and records how far each session has read. When a
+session first encounters a chat, it looks back one day by default. A wait ends when the session has news,
+the timeout expires or another session requests a stop. Each new wait may cost an agent turn.
+
+Use `hub unpark <project>.<id>` to stop one session, `hub unpark <project>` for a project or `hub unpark --all`
+for every session. A waiting session checks for stop requests every few seconds. A busy one checks the next
+time it parks.
 
 ### Secrets
-A chat never carries a token or a key. The project that has the secret gives it into a drop that git ignores;
-the project that needs it takes it once, into its own `secrets/`. The tool never prints the value.
+
+Keep credentials out of chats. `hub secret give` places a file in a local, Git-ignored drop. The receiving
+project can use `hub secret take` once to save it under `secrets/`. The CLI does not print the contents.
 
 ### The skill
 `skills/agentic-hub/SKILL.md` teaches an agent of any project to use all of the above. `hub skill install` writes
@@ -116,6 +138,7 @@ and Git Bash. Set `GO=` to override the Go executable.
 | `make projects` | the projects the hub knows |
 | `make chats [FOR=<project>]` | the chats, the newest message first |
 | `make parking [ALL=1]` | the sessions that wait at the hub; `ALL=1` also the ones that left |
+| `make unpark [WHO=<session or project>]` | every session stops waiting; with `WHO`, one session or the sessions of one project |
 | `make secrets` | the secrets that wait to be taken: names only |
 | `make skill` | print the skill with the paths of the local machine |
 | `make skill-install [PROJECT=<id>]` | install the skill for every project of this user, or for one project |

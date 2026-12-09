@@ -556,6 +556,105 @@ func (t *cliSuite) TestAParkedSessionLeavesWhatItsToolsKnowItByAndNoToken() {
 	t.Contains(t.fails("parking", "--project", "nobody"), `no project "nobody"`)
 }
 
+// --- unpark
+
+func (t *cliSuite) TestASessionUnparksItself() {
+	var said string
+
+	t.onSleep = func(n int) {
+		if n == 2 {
+			said = t.ok("unpark", "--project", "web-deploy", "--id", "e1")
+		}
+	}
+
+	out := t.ok("park", "--project", "web-deploy", "--id", "e1")
+
+	t.Equal("web-deploy.e1: unparked; your hub park ends within a few seconds\nDo not park again until you are told to.\n", said)
+	t.Contains(out, "unparked: you were asked at 2026-12-08 21:40 to stop waiting\n")
+	t.Contains(out, "Do not park again until you are told to.\n")
+	t.NotContains(out, "news:")
+	t.Equal(2, t.sleeps, "the wait ended at its next look")
+	t.Equal("nobody is parked\n", t.ok("parking"))
+	t.Regexp(`web-deploy\.e1\s+left`, t.ok("parking", "--all"))
+}
+
+// A session that works on news has no wait to end: it says that it left.
+func (t *cliSuite) TestASessionThatWorksOnNewsUnparksItselfByLeaving() {
+	t.ask()
+	t.ok("park", "--project", "web-deploy", "--id", "e1")
+	t.Regexp(`web-deploy\.e1\s+called`, t.ok("parking"))
+
+	out := t.ok("unpark", "--project", "web-deploy", "--id", "e1")
+
+	t.Equal("web-deploy.e1: unparked\nDo not park again until you are told to.\n", out)
+	t.Regexp(`web-deploy\.e1\s+left`, t.ok("parking", "--all"))
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s"), "no news in 0s", "told to park again, it parks")
+	t.Contains(t.ok("unpark", "--project", "web-deploy", "--id", "e1"), "web-deploy.e1: is not parked\n")
+
+	t.cwd = t.orbit()
+	t.Contains(t.fails("unpark"), "--id is missing")
+}
+
+// One command ends the waiting of every session: the ones that wait, and the ones that work and would wait again.
+func (t *cliSuite) TestEverySessionIsAskedToStopWaiting() {
+	t.ask()
+	t.ok("park", "--project", "web-deploy", "--id", "e1") // it is handed the request of orbit, and works on it
+
+	var said string
+
+	t.onSleep = func(n int) {
+		if n == 1 {
+			said = t.ok("unpark", "--all", "--reason", "review complete")
+		}
+	}
+
+	unparked := "unparked: you were asked at 2026-12-08 21:40 to stop waiting: review complete\n"
+
+	out := t.ok("park", "--project", "orbit", "--id", "p1") // the writer of the request: nothing is news to it
+
+	t.Contains(said, "orbit.p1: asked to stop waiting; it waits: its wait ends within a few seconds\n")
+	t.Contains(said, "web-deploy.e1: asked to stop waiting; it works on news: its next park ends at once\n")
+	t.Contains(out, unparked)
+	t.Equal(1, t.sleeps)
+
+	out = t.ok("park", "--project", "web-deploy", "--id", "e1")
+
+	t.Contains(out, unparked)
+	t.Contains(out, "Do not park again until you are told to.\n")
+	t.Equal(1, t.sleeps, "it did not wait")
+
+	t.onSleep = nil
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s"), "no news in 0s", "told to park again, it parks")
+	t.Equal("nobody is parked\n", t.ok("unpark", "--all"))
+}
+
+func (t *cliSuite) TestUnparkNamesSessionsAndProjects() {
+	t.ask()
+	t.ok("park", "--project", "web-deploy", "--id", "e1")
+	t.ok("park", "--project", "web-deploy", "--id", "e2")
+	t.ok("park", "--project", "orbit", "--id", "p2")
+
+	out := t.ok("unpark", "web-deploy.e1", "orbit.nobody", "orbit.p1")
+
+	t.Contains(out, "web-deploy.e1: asked to stop waiting; it works on news: its next park ends at once\n")
+	t.Contains(out, "orbit.nobody: is not parked\n", "a session the parking never saw")
+	t.Contains(out, "orbit.p1: is not parked\n", "a session that wrote and never parked")
+
+	out = t.ok("unpark", "web-deploy")
+
+	t.Contains(out, "web-deploy.e1: asked to stop waiting")
+	t.Contains(out, "web-deploy.e2: asked to stop waiting")
+	t.NotContains(out, "orbit")
+
+	t.Contains(t.ok("park", "--project", "orbit", "--id", "p2", "--wait", "0s"), "no news in 0s", "orbit was not asked")
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e2"), "unparked: you were asked")
+	t.Equal("nobody is parked\n", t.ok("unpark", "orbit"), "no session of orbit waits any more")
+
+	t.Contains(t.fails("unpark", "nobody"), `no project "nobody"`)
+	t.Contains(t.fails("unpark", "orbit.Not An ID"), `id "Not An ID"`)
+	t.Contains(t.fails("unpark", "--all", "orbit"), "not both")
+}
+
 // --- secrets
 
 func (t *cliSuite) TestASecretGoesFromOneProjectToTheOtherAndIsNeverPrinted() {
