@@ -2,7 +2,7 @@
 
 ## Next
 
-Verify that a stop request survives a simultaneous message and affects only one wait.
+Make the skill independently discoverable by different agent tools.
 
 ## Implemented
 
@@ -12,6 +12,7 @@ Verify that a stop request survives a simultaneous message and affects only one 
 - Chat format transition (2026-12-08)
 - Session delivery (2026-12-08)
 - Ending a wait (2026-12-09)
+- Stopping multiple sessions (2026-12-09)
 
 ## Future work
 

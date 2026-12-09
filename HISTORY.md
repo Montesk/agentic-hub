@@ -1,5 +1,10 @@
 # History
 
+## 2026-12-09 — Stopping multiple sessions
+
+A project or the whole set of sessions can be unparked in one command. A session can resume waiting
+after it has acknowledged the stop request.
+
 ## 2026-12-09 — Ending a wait
 
 The unpark command records a stop request in a session journal. A waiting session sees the request on
