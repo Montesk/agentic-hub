@@ -2,7 +2,7 @@
 
 ## Next
 
-Add a way to end unnecessary waits, including waits on other sessions.
+Verify that a stop request survives a simultaneous message and affects only one wait.
 
 ## Implemented
 
@@ -11,6 +11,7 @@ Add a way to end unnecessary waits, including waits on other sessions.
 - Per-session reading positions (2026-12-08)
 - Chat format transition (2026-12-08)
 - Session delivery (2026-12-08)
+- Ending a wait (2026-12-09)
 
 ## Future work
 

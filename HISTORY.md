@@ -1,5 +1,10 @@
 # History
 
+## 2026-12-09 — Ending a wait
+
+The unpark command records a stop request in a session journal. A waiting session sees the request on
+its next check. A busy session sees it on its next wait. Acknowledging the request clears it.
+
 ## 2026-12-08 — Session delivery
 
 Two sessions in a single project exchanged messages through the same mechanism used for multi-project
