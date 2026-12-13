@@ -7,26 +7,26 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Montesk/agentic-hub/internal/chat"
 	"github.com/Montesk/agentic-hub/internal/parking"
+	"github.com/Montesk/agentic-hub/internal/party"
 )
 
 const timeForm = "2006-01-02 15:04"
 
-// messageFlags are the flags of the commands that write a message.
+// messageFlags are the flags of the commands that write a message: who writes, and the text.
 type messageFlags struct {
-	from    string
-	session string
-	text    string
-	file    string
+	who  whoFlags
+	text string
+	file string
 }
 
 func (f *messageFlags) add(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&f.from, "from", "", "the project that writes (default: the project of the folder you are in)")
-	cmd.Flags().StringVar(&f.session, "session", "", "the name of your session, for the record (default: HUB_SESSION)")
+	f.who.add(cmd)
 	cmd.Flags().StringVarP(&f.text, "message", "m", "", "the message")
 	cmd.Flags().StringVar(&f.file, "file", "", "read the message from this file; - reads it from the input")
 }
@@ -51,11 +51,11 @@ func (f *messageFlags) body(d Deps) (string, error) {
 	return "", errors.New(`the message is missing: -m "text", or --file <path>, or --file - to read it from the input`)
 }
 
-// hub chat: the conversations between projects.
+// hub chat: the conversations of the hub.
 func newChatCommand(d Deps, opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "chat",
-		Short: "the chats between projects: open one, add a message, list, read (docs/communication.md)",
+		Short: "the chats: open one, add a message, list, read (docs/communication.md)",
 	}
 	cmd.AddCommand(
 		newChatOpenCommand(d, opts),
@@ -70,26 +70,29 @@ func newChatCommand(d Deps, opts *options) *cobra.Command {
 func newChatOpenCommand(d Deps, opts *options) *cobra.Command {
 	var (
 		msg   messageFlags
-		to    []string
+		with  []string
 		topic string
 	)
 
 	cmd := &cobra.Command{
 		Use:   "open",
-		Short: "start a chat with one or more projects about one topic; the first message goes with it",
-		Args:  cobra.NoArgs,
+		Short: "start a chat about one topic; the first message goes with it",
+		Long: `open starts a chat about one topic and writes its first message. The chat is open in your project, and
+in every project you name with --with: the sessions of those projects read it and may add to it. A message has
+no receiver. Naming your own project changes nothing.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := opts.load(d)
 			if err != nil {
 				return err
 			}
 
-			from, err := projectOf(d, cfg, msg.from, "from")
+			writer, err := msg.who.party(d, cfg)
 			if err != nil {
 				return err
 			}
 
-			for _, project := range to {
+			for _, project := range with {
 				if _, err := cfg.Project(project); err != nil {
 					return err
 				}
@@ -100,7 +103,7 @@ func newChatOpenCommand(d Deps, opts *options) *cobra.Command {
 				return err
 			}
 
-			c, err := chatStore(d, cfg).Open(from, to, topic, firstNonEmpty(msg.session, d.Getenv("HUB_SESSION")), body)
+			c, err := chatStore(d, cfg).Open(writer, with, topic, body)
 			if errors.Is(err, chat.ErrExists) {
 				return fmt.Errorf("%w; add to it with: hub chat say <chat>, or pick another topic", err)
 			}
@@ -110,14 +113,14 @@ func newChatOpenCommand(d Deps, opts *options) *cobra.Command {
 			}
 
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "opened: %s\nfile:   %s\n", c.ID, c.Path)
-			whoWaits(out, parkingLot(d, cfg), c, from)
+			fmt.Fprintf(out, "opened: %s\nfile:   %s\nas:     %s\n", c.ID, c.Path, writer)
+			whoReads(out, parkingLot(d, cfg), c, writer)
 
 			return nil
 		},
 	}
 	msg.add(cmd)
-	cmd.Flags().StringSliceVar(&to, "to", nil, "the project to write to; several: --to a,b")
+	cmd.Flags().StringSliceVar(&with, "with", nil, "another project whose sessions read the chat; several: --with a,b")
 	cmd.Flags().StringVar(&topic, "topic", "", "what the chat is about: a few lower-case words joined by dashes")
 
 	return cmd
@@ -136,7 +139,7 @@ func newChatSayCommand(d Deps, opts *options) *cobra.Command {
 				return err
 			}
 
-			from, err := projectOf(d, cfg, msg.from, "from")
+			writer, err := msg.who.party(d, cfg)
 			if err != nil {
 				return err
 			}
@@ -146,14 +149,14 @@ func newChatSayCommand(d Deps, opts *options) *cobra.Command {
 				return err
 			}
 
-			c, _, err := chatStore(d, cfg).Say(args[0], from, firstNonEmpty(msg.session, d.Getenv("HUB_SESSION")), body)
+			c, _, err := chatStore(d, cfg).Say(args[0], writer, body)
 			if err != nil {
 				return err
 			}
 
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "added to: %s\n", c.ID)
-			whoWaits(out, parkingLot(d, cfg), c, from)
+			fmt.Fprintf(out, "added to: %s\nas:       %s\n", c.ID, writer)
+			whoReads(out, parkingLot(d, cfg), c, writer)
 
 			return nil
 		},
@@ -191,11 +194,11 @@ func newChatListCommand(d Deps, opts *options) *cobra.Command {
 			rows := [][]string{{"CHAT", "MESSAGES", "LAST", "BY"}}
 
 			for _, c := range chats {
-				if project != "" && !c.Has(project) {
+				if project != "" && !c.In(project) {
 					continue
 				}
 
-				rows = append(rows, []string{c.ID, strconv.Itoa(c.Messages), c.Last.At.Format(timeForm), c.Last.From})
+				rows = append(rows, []string{c.ID, strconv.Itoa(c.Messages), c.Last.At.Format(timeForm), c.Last.By.String()})
 			}
 
 			if len(rows) == 1 {
@@ -211,7 +214,7 @@ func newChatListCommand(d Deps, opts *options) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&project, "for", "", "only the chats this project is in")
+	cmd.Flags().StringVar(&project, "for", "", "only the chats that are open in this project")
 
 	return cmd
 }
@@ -239,33 +242,46 @@ func newChatReadCommand(d Deps, opts *options) *cobra.Command {
 	}
 }
 
-// whoWaits tells the writer, for each other project of the chat, whether a parked session will get the message
-// now or the message waits in the file. It is a courtesy: a failure to read the parking is not an error here.
-func whoWaits(out io.Writer, lot parking.Lot, c chat.Chat, writer string) {
+// whoReads tells the writer which parked sessions get the message now. It is a courtesy: a failure to read the
+// parking is not an error here.
+func whoReads(out io.Writer, lot parking.Lot, c chat.Chat, writer party.Party) {
 	spots, err := lot.Spots()
 	if err != nil {
 		return
 	}
 
-	for _, project := range c.Participants() {
-		if project == writer {
-			continue
+	var parked []string
+
+	for _, spot := range spots {
+		if spot.State == parking.Parked && spot.Party != writer && c.In(spot.Project) {
+			parked = append(parked, spot.String())
 		}
-
-		var parked []string
-
-		for _, spot := range spots {
-			if spot.Project == project && spot.State == parking.Parked {
-				parked = append(parked, spot.Session)
-			}
-		}
-
-		if len(parked) == 0 {
-			fmt.Fprintf(out, "%s: no session is parked, so the message waits in the chat until one parks or reads\n", project)
-
-			continue
-		}
-
-		fmt.Fprintf(out, "%s: parked, one of them will be called: %s\n", project, strings.Join(parked, ", "))
 	}
+
+	if len(parked) == 0 {
+		fmt.Fprintln(out, "no session is parked for this chat, so the message waits in it until one parks or reads")
+
+		return
+	}
+
+	fmt.Fprintf(out, "parked, and they get it now: %s\n", strings.Join(parked, ", "))
+}
+
+// chatNews gives the parking the chats as its source of news. The two packages meet only here.
+type chatNews struct {
+	chats chat.Store
+}
+
+func (s chatNews) Unseen(reader party.Party, seen map[string]int, since time.Time) ([]parking.News, error) {
+	unseen, err := s.chats.Unseen(reader, seen, since)
+	if err != nil {
+		return nil, err
+	}
+
+	news := make([]parking.News, 0, len(unseen))
+	for _, n := range unseen {
+		news = append(news, parking.News{Topic: n.Chat, First: n.First, Last: n.Last})
+	}
+
+	return news, nil
 }

@@ -2,12 +2,18 @@
 
 ## Next
 
-Support several independent readers of the same conversation.
+Measure the cost of waiting as chat histories and the number of active sessions grow.
 
 ## Implemented
 
 - Project directory and local communication (2026-12-08)
 - Skill installation (2026-12-08)
+- Per-session reading positions (2026-12-08)
+- Chat format transition (2026-12-08)
+- Session delivery (2026-12-08)
+- Ending a wait (2026-12-09)
+- Stopping multiple sessions (2026-12-09)
+- Codex and Claude Code skill installation (2026-12-14)
 
 ## Future work
 

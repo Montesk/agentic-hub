@@ -35,3 +35,11 @@ once. Keep credentials out of chat messages, error text, logs, tests, commits an
   Use a dated folder under `tmp/` for reversible local removal.
 - Update `PLANS.md` and `HISTORY.md` for meaningful changes. Document every make target in `README.md`.
 - Obtain approval before publishing changes, merging to master or rewriting shared history.
+
+## Communication model
+
+- A session is `<project>.<id>`. Each message has a writer. Every parked session of a participating
+  project sees each new message from other sessions. Keep delivery independent of addresses and roles.
+- A chat can span one or more projects. Use the same logic for every chat.
+- `internal/parking` tracks each reader's progress. It asks a `Source` for unseen items and has no
+  dependency on chat authors or `internal/chat`. The CLI connects the two packages.

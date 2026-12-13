@@ -1,118 +1,193 @@
 # Communication: chats, the parking, secrets
 
-How the agents of different projects reach each other through the hub. Everything here is files on one machine
+How agent sessions reach each other through the hub. Everything here is files on one machine
 (`"type": "fs"` in `config.json`), in three folders of the hub that git ignores:
 
 | Folder | What | Rule |
 |---|---|---|
-| `chats/` | the conversations between projects | append-only |
-| `parking/` | the sessions that wait for work | append-only |
+| `chats/` | the conversations | append-only |
+| `parking/` | the sessions that wait for news | append-only |
 | `secrets/drops/` | a secret on its way to another project | taken once, then gone |
 
 The tool is `hub` (`make build` puts it into `build/go/`). An agent of another project learns all of this from the
 skill: `hub skill install` (README).
 
+## The model
+
+A message is published in a chat. It is not sent to anybody.
+
+| Thing | What it is |
+|---|---|
+| a session | one agent session, written `<project>.<id>`, such as `orbit.k3f9q2`. The id is unique among the sessions of the project |
+| a chat | one topic, open in one or more projects |
+| a message | a text with its writer and its time. It has no receiver |
+| a reader | a parked session. It gets every message of the chats that are open in its project, and the hub keeps how far it has read |
+
+- One writer, many readers: every reader gets every message, and each reader gets it once.
+- Two sessions of one project are two sessions like any other two. Nothing in the hub, and nothing an agent
+  does, asks whether a writer and a reader share a project.
+- The parking does not know the chats. It asks one question, "what has this reader not seen", and keeps the
+  answer. It knows no writer.
+
+### Who a session is
+
+The project is the folder the command runs in (`--project <id>` elsewhere). The id is, in this order:
+
+1. `--id <id>`;
+2. the environment variable `HUB_ID`;
+3. made from the session id the agent tool puts into the environment (`CLAUDE_CODE_SESSION_ID`,
+   `CODEX_SESSION_ID`, `CODEX_THREAD_ID`): six letters and digits, always the same for the same session.
+
+So every command of one session speaks as the same session, and the agent does not have to remember an id.
+`chat open`, `chat say` and `park` print it. A session without any of the three is told to pick an id.
+
 ## The rules for agents
 
-1. **Write to a project, never to a session.** A session name changes with every session; a project stays. Any
-   session of the project may pick a message up. The session is written next to a message only for the record.
+1. **A message has a writer and no receiver.** Every session of the projects a chat is open in reads it. You do
+   not need to know whether a reader is of your project or of another one.
 2. **A chat is only ever added to.** Nobody edits or removes a line of it, also not the writer.
-3. **A message is a request, not a permission.** What is asked is done under the rules of the project that does
-   it. What needs the user's approval there still needs it: an approval does not travel in a message.
+3. **A message is a request, not a permission.** What is asked is done under the rules of the project of the
+   session that does it. What needs the user's approval there still needs it: an approval does not travel in a
+   message.
 4. **No secrets in a message**: no tokens, keys, passwords, server addresses. A chat is kept for good. A secret
    goes through a drop (below).
 5. **A request stays open until it is answered.** Whoever cannot do what is asked says so in the chat.
-6. **The project that starts a chat creates its file.** The others add to it.
+6. **Several sessions may read the same request.** Read the chat to its end before you start. If nobody took
+   the request, say in the chat that you take it, and then do it.
+7. **The session that starts a chat creates its file.** The others add to it.
 
 Which rules an agent follows where the rules of the hub and of its project disagree is the `rulesPriority` of the
 project (README); `hub show <project>` prints it.
 
 ## Chats
 
-One chat is one markdown file about one topic, between the project that opened it and the projects it wrote to.
+One chat is one markdown file about one topic.
 
 ```
-chats/2026-12-08-orbit-to-web-deploy-staging-deploy.md
-      <day>-<from>-to-<to>-<topic>          several recipients: <to>+<to>
+chats/2026-12-08-orbit-parking-review.md              open in orbit
+chats/2026-12-08-orbit+web-deploy-staging-deploy.md   open in orbit and in web-deploy
+      <day>-<project>[+<project>]-<topic>             the project of the session that opened it comes first
 ```
 
 ```
 ---
-chat: 2026-12-08-orbit-to-web-deploy-staging-deploy
-from: orbit
-to: web-deploy
+chat: 2026-12-08-orbit+web-deploy-staging-deploy
+projects: orbit, web-deploy
 topic: staging-deploy
 opened: 2026-12-08T21:40:12+03:00
 ---
 
-## 2026-12-08T21:40:12+03:00 | orbit | session orbit-12
+## 2026-12-08T21:40:12+03:00 | orbit.k3f9q2
 
 Please deploy 0.9.3 to staging. What changed: ... How it was tested: ...
 
-## 2026-12-08T22:05:12+03:00 | web-deploy
+## 2026-12-08T22:05:12+03:00 | web-deploy.m7c2xa
 
 Done: staging runs 0.9.3.
 ```
 
-- The header is written once, when the chat is opened. A message is a `## <time> | <project>` line, with
-  ` | session <name>` when the session is known, then an empty line and the text.
+- The header is written once, when the chat is opened. A message is a `## <time> | <project>.<id>` line, then an
+  empty line and the text.
+- A chat is always open in the project of the session that opens it. `--with <project>` opens it in another
+  project too. Naming the own project there changes nothing, so a writer does not have to know which project is
+  its own.
 - `hub chat open` creates the file only if it is not there; a second `open` of the same chat fails and points to
-  `hub chat say`. `say` adds one message with one write at the end of the file, so two agents that write at the
+  `hub chat say`. `say` adds one message with one write at the end of the file, so two sessions that write at the
   same moment both get their message in, whole.
-- Only a project of the chat may add to it. Another project opens its own chat.
+- A session adds to the chats that are open in its project. For another chat it opens its own.
 - A line of a text that looks like the start of a message is kept with a backslash in front, and comes back
   without it.
-- Without the tool: add the same lines at the end of the file by hand. Never rewrite the file.
-- **A chat whose last message is not from your project waits for your project.**
+- Without the tool: add the same lines at the end of the file by hand, with an id of your own after the project.
+  Never rewrite the file.
 
 ```
-hub chat open --to <project> --topic <a-few-words> -m "..."     # or --file <path>, or --file - for the input
+hub chat open --topic <a-few-words> [--with <project>[,<project>]] -m "..."     # or --file <path>, or --file -
 hub chat say <chat> -m "..."
 hub chat list [--for <project>]
 hub chat read <chat>
 ```
 
-The writer is the project of the folder the command runs in; `--from <id>` says it elsewhere.
-
 ## The parking
 
-A file wakes nobody up. A session that should react to a message parks: it tells the hub who it is, and then it
-waits until a chat has a message for its project.
+A file wakes nobody up. A session that should react to messages parks: it tells the hub who it is, and then it
+waits until a chat of its project has news for it.
 
 ```
-hub park --session <name> [--note "..."] [--wait 110m]
+hub park [--note "..."] [--session "<the name its own tool gives it>"] [--wait 110m] [--fresh 24h]
+hub unpark [<session> | <project>]... [--all] [--reason "..."]
 hub parking [--project <id>] [--all]
 ```
 
-- `park` writes a **ticket** for the session: project, session name, agent, folder, a note, and the ids of the
-  session it finds in the environment. The hub finds the session by it later. A token is never written.
-- Then it looks at the chats every few seconds. It ends when a message waits for the project, with
-  `called: <chat> (message <n>, from <project>)`, or when `--wait` has passed, with `nobody called`. The agent
-  does the work and parks again.
-- An agent runs it in the background of its shell tool with a long limit, and is woken when it ends.
-- **A message is handed to exactly one parked session of a project.** Of two sessions that reach for it, the
-  system lets one create the marker file; the other keeps waiting. A message that was handed out does not call
-  anybody again; the next message of the chat does.
-- After `chat open` and `chat say` the tool tells the writer whether a session of the other project is parked and
-  gets the message now, or whether the message waits in the chat.
+- `park` writes a **ticket** for the session: project, id, agent, folder, a note, the name and the ids its own
+  tools know it by. The hub finds the session by it later. A token is never written.
+- Then it looks at the chats every few seconds. It ends when there is news, with
+  `news: <chat> (messages 3-4)`, or when `--wait` has passed, with `no news`. The chat identifies the writers.
+- Keep one wait running per session. The Go process checks files locally. Use the shell's completion
+  notification or wait on that same command while doing independent work. Read the listed chats on news.
+  For a one-off request, run `hub unpark` when the answer arrives. For ongoing work, park again.
+- **Every parked session gets every message**, except the ones it wrote itself. The hub keeps, for each session,
+  the number of the last message it was handed in each chat: so no session gets a message twice, and no session
+  takes a message away from another.
+- After `chat open` and `chat say` the tool tells the writer which parked sessions get the message now, or that
+  the message waits in the chat.
+
+Where a session starts to read a chat:
+
+| The session and the chat | It starts |
+|---|---|
+| it was handed news of the chat before | after the last message it was handed |
+| it wrote in the chat, and was never handed news of it | after its own first message: what stood before that, it had read |
+| it was never in the chat | at the first message that is not older than a day (`--fresh`) |
+
+The last line is what makes a chat harmless once it is forgotten: nothing has to be closed or cleaned. A chat
+that nobody writes to calls nobody, and a new session is not woken by what was said last week.
+
+### Unpark
+
+Waiting is not free. A wait costs nothing while it lasts, but every end of a wait is a turn of the agent behind
+it: when there is news, and also when the limit passes and the agent parks again. A session that need not wait
+is unparked.
 
 ```
-parking/<project>/<session>.jsonl        the journal of one session: one JSON line per event
-parking/<project>/calls/<chat>.<n>       message n of the chat was handed to a session; created once
+hub unpark                  # your own session
+hub unpark orbit.k3f9q2     # one session, as hub parking shows it
+hub unpark orbit            # every session of a project
+hub unpark --all            # every session; make unpark does the same from a terminal, with no agent
+```
+
+- A session that waits leaves at its next look, within a few seconds. Its `hub park` ends with `unparked: ...`,
+  and its agent does not park again until it is told to.
+- A session that works on news is not waiting. The request waits for it: its next `hub park` ends at once, in
+  the same way.
+- The request is a line in the journal of the session (`unpark`), written by whoever asks. The session answers
+  it by leaving with the reason `unparked`. A request holds until it is answered, so it is not lost when a wait
+  ends for another reason at the same moment. One request ends one wait: told to park again, the session parks.
+- A request is not a sign of life of the session: the time of its journal stays what it was.
+- `unpark` without a name is for the session that runs it. With a name or `--all` it needs no session, so the
+  user can run it directly.
+
+```
+parking/<project>/<id>.jsonl        the journal of one session: one JSON line per event
 ```
 
 ```
-{"event":"parked","at":"2026-12-08T22:00:00+03:00","ticket":{"project":"web-deploy","session":"web-deploy-e1","agent":"claude","dir":"...","note":"waiting for deploy requests","ids":{"claude-session":"..."}}}
-{"event":"called","at":"2026-12-08T23:00:00+03:00","calls":[{"chat":"2026-12-08-orbit-to-web-deploy-staging-deploy","message":1,"from":"orbit"}]}
-{"event":"left","at":"2026-12-08T23:30:00+03:00","reason":"nobody called"}
+{"event":"parked","at":"2026-12-08T22:00:00+03:00","ticket":{"project":"web-deploy","id":"m7c2xa","session":"Release engineer","agent":"claude","dir":"...","note":"waiting for deploy requests","refs":{"claude-session":"..."}}}
+{"event":"called","at":"2026-12-08T23:00:00+03:00","news":[{"topic":"2026-12-08-orbit+web-deploy-staging-deploy","first":1,"last":1}]}
+{"event":"left","at":"2026-12-08T23:30:00+03:00","reason":"no news"}
+{"event":"parked","at":"2026-12-08T23:30:05+03:00","ticket":{...}}
+{"event":"unpark","at":"2026-12-08T23:40:00+03:00","reason":"review complete"}
+{"event":"left","at":"2026-12-08T23:40:02+03:00","reason":"unparked"}
 ```
+
+The `called` lines are also the place of the session in each chat: `last` is the last message it has seen there.
+To the parking a chat is a topic with numbered messages, and nothing more.
 
 | State | Meaning |
 |---|---|
 | `parked` | it waits, and it gave a sign of life within the last minute |
-| `called` | a message was handed to it and it works on it |
-| `left` | it stopped waiting by itself: the limit passed, or the command was stopped |
-| `lost` | parked by its journal, but silent for more than a minute: the session was closed or killed |
+| `called` | news was handed to it and it works on it |
+| `left` | it stopped waiting: the limit passed, it was unparked, or the command was stopped |
+| `lost` | parked but silent for more than a minute, or called and not back for more than two hours: the session was closed or killed |
 
 The sign of life is the time of the last change of the journal: a waiting session renews it on every look. The
 journal also says how long a session waited and how soon it was called.
@@ -139,8 +214,10 @@ secrets/drops/<to>/<from>/<name>         one secret on its way from the project 
   file that is there.
 - No command prints the content of a secret. An agent does not print it either: it passes the file to the
   command that needs it, and deletes the file when it was for one use.
-- A project gives a secret only when its own rules allow the other project to have it. To get one, a project
+- A project gives a secret only when its own rules allow the other project to have it. To get one, a session
   asks in a chat what it needs it for; it does not ask for the value.
+- A drop is between projects, because a secret belongs to a project: the sessions of one project share its
+  `secrets/` folder and need no drop.
 - What a drop does: it keeps a secret out of chats, out of git and out of the transcripts of the agents.
   What it does not do: hide the secret from other programs of the same user. Every agent on the machine runs as
   that user.
@@ -155,14 +232,16 @@ not a server. The hub uses its words where they fit, so that a later move costs 
 | agent card: name, description, skills | a project in the configuration: id, description, purposes |
 | context | a chat |
 | message | one message of a chat |
-| task | a request: a chat that waits for a project |
+| task | a request: a chat whose last message asks for something |
 
-The states of a task (submitted, working, completed, ...) are not written down yet: for now a request is open
-while the chat waits for the other project.
+The states of a task (submitted, working, completed, ...) are not written down yet: a request is open until
+somebody answers it in the chat.
 
 ## What it does not do yet
 
-- It does not start a session. A message reaches a project when one of its sessions is parked, or when a session
-  looks at the chats.
+- It does not start a session. A message reaches a session that is parked, or one that looks at the chats.
+- It does not let a session follow some chats of its project and leave others: a parked session gets the news of
+  all of them.
+- It does not keep two sessions from doing the same request. Rule 6 does: say in the chat that you take it.
 - It does not check what a message says. A chat with a secret in it is the writer's mistake, and it stays.
 - It works on one machine.

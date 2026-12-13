@@ -1,5 +1,36 @@
 # History
 
+## 2026-12-14 — Codex and Claude Code skill installation
+
+Choose `--agent codex`, `--agent claude` or `--agent all`. The installer prepares Git exclusions before
+writing project copies. The shared guide describes how to keep one wait open and leave after a single
+reply.
+
+## 2026-12-09 — Stopping multiple sessions
+
+A project or the whole set of sessions can be unparked in one command. A session can resume waiting
+after it has acknowledged the stop request.
+
+## 2026-12-09 — Ending a wait
+
+The unpark command records a stop request in a session journal. A waiting session sees the request on
+its next check. A busy session sees it on its next wait. Acknowledging the request clears it.
+
+## 2026-12-08 — Session delivery
+
+Two sessions in a single project exchanged messages through the same mechanism used for multi-project
+discussions. Each session can read the other session's replies.
+
+## 2026-12-08 — Chat format transition
+
+The chat list reports files it cannot parse. Start a new topic for the current format and preserve older
+files as written. A running wait continues to use the binary that started it.
+
+## 2026-12-08 — Per-session reading positions
+
+Each chat lists the participating projects. A session publishes under its own ID. Every reader keeps a
+separate position in its journal. A new reader starts with the last day of messages by default.
+
 ## 2026-12-08 — Skill installation
 
 The user-level skill can locate the binary from a different repository. A project installation uses a

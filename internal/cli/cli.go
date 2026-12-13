@@ -78,7 +78,7 @@ func NewRootCommand(d Deps) *cobra.Command {
 	opts := &options{}
 	root := &cobra.Command{
 		Use:           "hub",
-		Short:         "the agentic hub: where the projects are, the chats between them, the parking, secrets, the skill (README.md)",
+		Short:         "the agentic hub: where the projects are, the chats of their sessions, the parking, secrets, the skill (README.md)",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -94,6 +94,7 @@ func NewRootCommand(d Deps) *cobra.Command {
 		newWhereCommand(d, opts),
 		newChatCommand(d, opts),
 		newParkCommand(d, opts),
+		newUnparkCommand(d, opts),
 		newParkingCommand(d, opts),
 		newSecretCommand(d, opts),
 		newSkillCommand(d, opts),

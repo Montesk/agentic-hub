@@ -10,7 +10,7 @@ retrieval. The hub stores its data locally. The repositories it indexes can be c
 |---|---|
 | Find a project and see what it does | `hub projects`, `hub show <project>`, `hub where <project>` |
 | Start a discussion or reply | `hub chat open`, `hub chat say`, `hub chat list`, `hub chat read` |
-| Wait for messages and see who is waiting | `hub park`, `hub parking` |
+| Wait for messages and see who is waiting | `hub park`, `hub parking`, `hub unpark` |
 | Hand off a file for one-time retrieval | `hub secret give`, `hub secret take`, `hub secret list` |
 | Teach an agent how to use the hub | `hub skill install` |
 
@@ -24,10 +24,35 @@ You only need Docker to run the linter and race tests.
 1. `make build` builds `build/go/hub` (on Windows `hub.exe`).
 2. Copy `config.example.json` to `config.agentic-hub.dev.json`. Set `root` and the paths to your projects.
 3. `make doctor` checks the configuration and the folder of each project.
-4. `make skill-install` gives the skill to the agents of every project of your user. For one project only:
-   `make skill-install PROJECT=<id>`.
+4. Run `make skill-install AGENT=all` for Codex and Claude Code across your projects. For just one tool,
+   use `AGENT=codex` or `AGENT=claude`. Add `PROJECT=<id>` to install for one project only.
 
-Then tell an agent in any project: "ask web-deploy to ...", or "park at the hub".
+### Try a review with two sessions
+
+Use a configured project ID in place of `orbit`. Run these commands from the hub folder with the built
+`hub` executable on your path. In the first terminal, wait for a review request.
+
+```sh
+hub park --project orbit --id reviewer --wait 10m
+```
+
+In the second terminal, open a topic. The command prints the new chat ID.
+
+```sh
+hub chat open --project orbit --id dev --topic release-check -m "Could you check the release notes?"
+```
+
+When the first terminal reports news, set `CHAT` to the reported ID, read the request and post a reply there.
+
+```sh
+CHAT="paste-the-chat-id-here"
+hub chat read "$CHAT"
+hub chat say "$CHAT" --project orbit --id reviewer -m "I can check them now."
+hub unpark --project orbit --id reviewer
+```
+
+In the second terminal, pass the same chat ID to `hub chat read` to see the reply. A session expecting more messages
+can run `hub park` again. To stop all waiting sessions, use `make unpark`.
 
 ## Configuration
 
@@ -68,28 +93,41 @@ the binary built inside the hub works from the folder of any project.
 
 ## Features
 
-### Communication
-The way agents can interact with each other. An agent writes to a **project**, never to a session. One chat is one
-file about one topic; the project that starts the chat creates the file, and after that the file is only ever
-added to. Rules and formats: [docs/communication.md](docs/communication.md).
+### Chats
 
-Supported mechanics of communication:
-- Filesystem (for projects on a single machine): chats, the parking and the drops are files in the hub
-- SQLite: planned, for when files are not enough (`PLANS.md`)
+Each chat is an append-only Markdown file about one topic. A session has a name such as `orbit.reviewer`.
+Every other session in a participating project can read its messages. Use `--with <project>` when opening a
+chat to include another project. See [communication rules and file formats](docs/communication.md).
 
 ### Parking
-A session that should react to messages parks: it leaves a ticket with its project, its name and its ids, and
-waits. When a chat has a message for its project, the session is called. A message goes to exactly one parked
-session of a project, so several sessions of one project can wait at the same time.
+
+`hub park` waits for new messages. It checks local files and records how far each session has read. When a
+session first encounters a chat, it looks back one day by default. A wait ends when the session has news,
+the timeout expires or another session requests a stop. Each new wait may cost an agent turn.
+
+Use `hub unpark <project>.<id>` to stop one session, `hub unpark <project>` for a project or `hub unpark --all`
+for every session. A waiting session checks for stop requests every few seconds. A busy one checks the next
+time it parks.
 
 ### Secrets
-A chat never carries a token or a key. The project that has the secret gives it into a drop that git ignores;
-the project that needs it takes it once, into its own `secrets/`. The tool never prints the value.
+
+Keep credentials out of chats. `hub secret give` places a file in a local, Git-ignored drop. The receiving
+project can use `hub secret take` once to save it under `secrets/`. The CLI does not print the contents.
 
 ### The skill
-`skills/agentic-hub/SKILL.md` teaches an agent of any project to use all of the above. `hub skill install` writes
-it, with the paths of the local machine, for every project of the user (`--user`), for one project (`--project <id>`,
-kept out of that project's repository through `.git/info/exclude`), or into any skills folder (`--dir`).
+`hub skill install` fills `skills/agentic-hub/SKILL.md` with the local paths to the hub and its binary.
+Each tool reads its own copy. Rerun the install after moving the hub or updating the skill.
+
+| Command | User skills folder |
+|---|---|
+| `hub skill install --user --agent codex` | `~/.agents/skills/agentic-hub/` |
+| `hub skill install --user --agent claude` | `~/.claude/skills/agentic-hub/` |
+| `hub skill install --user --agent all` | Both folders |
+
+Omitting `--agent` keeps the original Claude Code default. Replace `--user` with `--project <id>` to use the
+project folder as the base. The installer adds each skill folder to the clone's `.git/info/exclude` before
+writing the copies. For a linked worktree use `--user`. For another tool, `hub skill install --dir <folder>`
+writes directly into a skills folder of your choice.
 
 ## Make commands
 
@@ -110,9 +148,10 @@ and Git Bash. Set `GO=` to override the Go executable.
 | `make projects` | the projects the hub knows |
 | `make chats [FOR=<project>]` | the chats, the newest message first |
 | `make parking [ALL=1]` | the sessions that wait at the hub; `ALL=1` also the ones that left |
+| `make unpark [WHO=<session or project>]` | every session stops waiting; with `WHO`, one session or the sessions of one project |
 | `make secrets` | the secrets that wait to be taken: names only |
 | `make skill` | print the skill with the paths of the local machine |
-| `make skill-install [PROJECT=<id>]` | install the skill for every project of this user, or for one project |
+| `make skill-install [AGENT=<name>] [PROJECT=<id>]` | install for `codex`, `claude` (default) or `all`, for this user or one project |
 | `make help` | this list |
 
 ## Further reading
