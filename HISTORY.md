@@ -1,5 +1,11 @@
 # History
 
+## 2026-12-14 — Codex and Claude Code skill installation
+
+Choose `--agent codex`, `--agent claude` or `--agent all`. The installer prepares Git exclusions before
+writing project copies. The shared guide describes how to keep one wait open and leave after a single
+reply.
+
 ## 2026-12-09 — Stopping multiple sessions
 
 A project or the whole set of sessions can be unparked in one command. A session can resume waiting

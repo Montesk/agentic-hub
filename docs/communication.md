@@ -121,9 +121,10 @@ hub parking [--project <id>] [--all]
 - `park` writes a **ticket** for the session: project, id, agent, folder, a note, the name and the ids its own
   tools know it by. The hub finds the session by it later. A token is never written.
 - Then it looks at the chats every few seconds. It ends when there is news, with
-  `news: <chat> (messages 3-4)`, or when `--wait` has passed, with `no news`. The agent reads the chat, does the
-  work and parks again. Who wrote the messages is in the chat, not in the call.
-- An agent runs it in the background of its shell tool with a long limit, and is woken when it ends.
+  `news: <chat> (messages 3-4)`, or when `--wait` has passed, with `no news`. The chat identifies the writers.
+- Keep one wait running per session. The Go process checks files locally. Use the shell's completion
+  notification or wait on that same command while doing independent work. Read the listed chats on news.
+  For a one-off request, run `hub unpark` when the answer arrives. For ongoing work, park again.
 - **Every parked session gets every message**, except the ones it wrote itself. The hub keeps, for each session,
   the number of the last message it was handed in each chat: so no session gets a message twice, and no session
   takes a message away from another.

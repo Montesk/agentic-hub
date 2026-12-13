@@ -43,7 +43,7 @@ help:
 	$(info make unpark [WHO=name]           - every session stops waiting; WHO is one session or one project)
 	$(info make secrets                     - the secrets that wait to be taken: names only)
 	$(info make skill                       - print the skill that teaches an agent to use the hub)
-	$(info make skill-install [PROJECT=id]  - install it for every project of this user, or for one project)
+	$(info make skill-install [AGENT=name] [PROJECT=id] - codex, claude (default) or all, for this user or one project)
 	@exit 0
 
 # --- the iteration
@@ -100,4 +100,4 @@ skill: build
 	$(HUB) skill show
 
 skill-install: build
-	$(HUB) skill install $(if $(PROJECT),--project $(PROJECT),--user)
+	$(HUB) skill install $(if $(PROJECT),--project $(PROJECT),--user) $(if $(AGENT),--agent "$(AGENT)")

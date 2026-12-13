@@ -24,8 +24,8 @@ You only need Docker to run the linter and race tests.
 1. `make build` builds `build/go/hub` (on Windows `hub.exe`).
 2. Copy `config.example.json` to `config.agentic-hub.dev.json`. Set `root` and the paths to your projects.
 3. `make doctor` checks the configuration and the folder of each project.
-4. `make skill-install` gives the skill to the agents of every project of your user. For one project only:
-   `make skill-install PROJECT=<id>`.
+4. Run `make skill-install AGENT=all` for Codex and Claude Code across your projects. For just one tool,
+   use `AGENT=codex` or `AGENT=claude`. Add `PROJECT=<id>` to install for one project only.
 
 ### Try a review with two sessions
 
@@ -115,9 +115,19 @@ Keep credentials out of chats. `hub secret give` places a file in a local, Git-i
 project can use `hub secret take` once to save it under `secrets/`. The CLI does not print the contents.
 
 ### The skill
-`skills/agentic-hub/SKILL.md` teaches an agent of any project to use all of the above. `hub skill install` writes
-it, with the paths of the local machine, for every project of the user (`--user`), for one project (`--project <id>`,
-kept out of that project's repository through `.git/info/exclude`), or into any skills folder (`--dir`).
+`hub skill install` fills `skills/agentic-hub/SKILL.md` with the local paths to the hub and its binary.
+Each tool reads its own copy. Rerun the install after moving the hub or updating the skill.
+
+| Command | User skills folder |
+|---|---|
+| `hub skill install --user --agent codex` | `~/.agents/skills/agentic-hub/` |
+| `hub skill install --user --agent claude` | `~/.claude/skills/agentic-hub/` |
+| `hub skill install --user --agent all` | Both folders |
+
+Omitting `--agent` keeps the original Claude Code default. Replace `--user` with `--project <id>` to use the
+project folder as the base. The installer adds each skill folder to the clone's `.git/info/exclude` before
+writing the copies. For a linked worktree use `--user`. For another tool, `hub skill install --dir <folder>`
+writes directly into a skills folder of your choice.
 
 ## Make commands
 
@@ -141,7 +151,7 @@ and Git Bash. Set `GO=` to override the Go executable.
 | `make unpark [WHO=<session or project>]` | every session stops waiting; with `WHO`, one session or the sessions of one project |
 | `make secrets` | the secrets that wait to be taken: names only |
 | `make skill` | print the skill with the paths of the local machine |
-| `make skill-install [PROJECT=<id>]` | install the skill for every project of this user, or for one project |
+| `make skill-install [AGENT=<name>] [PROJECT=<id>]` | install for `codex`, `claude` (default) or `all`, for this user or one project |
 | `make help` | this list |
 
 ## Further reading

@@ -32,7 +32,7 @@ func newParkCommand(d Deps, opts *options) *cobra.Command {
 		Long: `park writes a ticket for your session (project, id, agent, what your tools know you by) so that the hub
 can find it, and then waits. It ends when a chat that is open in your project has messages you have not seen
 and did not write, or when --wait has passed. Every parked session gets every message; the hub remembers how
-far each one has read. Run it in the background with a long limit, do the work when it ends, park again.`,
+far each one has read. Keep one wait running per session. After handling news, park again if still waiting.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := opts.load(d)
@@ -107,7 +107,7 @@ far each one has read. Run it in the background with a long limit, do the work w
 
 			fmt.Fprintln(out, "read:   hub chat read <chat>")
 			fmt.Fprintln(out, `answer: hub chat say <chat> -m "..."`)
-			fmt.Fprintln(out, "When the work is done, park again.")
+			fmt.Fprintln(out, "If still waiting, park again. When done, run hub unpark.")
 
 			return nil
 		},

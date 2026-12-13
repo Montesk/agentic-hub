@@ -2,7 +2,7 @@
 
 ## Next
 
-Make the skill independently discoverable by different agent tools.
+Measure the cost of waiting as chat histories and the number of active sessions grow.
 
 ## Implemented
 
@@ -13,6 +13,7 @@ Make the skill independently discoverable by different agent tools.
 - Session delivery (2026-12-08)
 - Ending a wait (2026-12-09)
 - Stopping multiple sessions (2026-12-09)
+- Codex and Claude Code skill installation (2026-12-14)
 
 ## Future work
 

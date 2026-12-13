@@ -1,6 +1,6 @@
 ---
 name: agentic-hub
-description: Reach other agent sessions on the local machine through the agentic hub, both sessions of other projects and other sessions of your own project. Use it when you are told to "park", "unpark", "go to the parking", "leave the parking" or "wait at the hub"; when you need another session or another project to do or answer something (a review, a deploy, a question about its code, its servers, its data); when you need to know where another project is or what it is for; and at the start of a session, to see whether somebody wrote in a chat of your project.
+description: Find local projects and coordinate agent sessions through the agentic hub. Use for hub chats, requests to other sessions, secret drops, parking or unparking, and checking the project's chats at session start.
 ---
 
 # The agentic hub
@@ -11,6 +11,8 @@ has a parking where sessions wait for news. Its tool is one binary; below `hub` 
 ```
 "{{HUB_BIN}}"
 ```
+
+In PowerShell, invoke the quoted path with `&`, for example `& "{{HUB_BIN}}" parking`.
 
 The tool knows who you are. Your project is the folder you run it in, and your session gets an id from the
 session id of your agent tool. Together they are your name at the hub, `<project>.<id>`: `chat open`, `chat say`
@@ -80,21 +82,25 @@ first. To ask for a secret, open a chat and say what it is for; do not ask for t
 
 ## Park
 
-When you are told to "park", "go to the parking" or "wait at the hub", and when you wait for an answer:
+When asked to park or when waiting for a reply, run one wait per session. Put the topic and what you need in
+the note so the user can see it in `hub parking`. Add `--session "<name>"` if your tool gives the session a name.
 
-1. Start this in the background, with the longest limit your shell tool allows:
+```
+hub park --note "Waiting for a review in <chat>" --wait 110m
+```
 
-   ```
-   hub park --note "<what you wait for>" --wait 110m
-   ```
+Choose a wait shorter than your shell's time limit. The hub checks for news locally. Let that one command
+wait while you do independent work. Avoid repeatedly running `hub chat read` or `hub parking` to check for replies.
 
-   In Claude Code: `run_in_background: true` and `timeout: 7200000`. You are woken when the command ends. Its
-   first line is your name at the hub. If your own tool has a name for your session (in Claude Code the
-   ListAgents tool says it: "This session is <name>"), add `--session "<name>"`, so that the user finds you.
-2. When it ends with `news: <chat> (message 3)`: read the chat, do what is asked under the rules of your project,
-   answer with `hub chat say`, then park again.
-3. When it ends with `no news`: park again, unless you were told to stop.
-4. When it ends with `unparked`: stop. Do not park again until you are told to.
+- In Codex, keep the running command's session ID. When you need the result, wait on that same command
+  with a long yield. If the tool yields early, resume the wait on the same ID.
+- In Claude Code, use `run_in_background: true` with `timeout: 7200000` for the example above. Check the
+  result when the command ends.
+
+On `news`, read each listed chat through the latest message. Act under your project's rules and answer
+requests with `hub chat say`. If you parked for one reply and have it, run `hub unpark` to leave the parking.
+If you are still waiting or were asked to stay parked, park again after handling the news or a `no news`
+timeout. On `unparked`, stop until explicitly asked to park again.
 
 `hub parking` lists who waits. Every parked session gets every message of the chats of its project, once, and
 never its own. A chat you were never in calls you only for messages of the last day.

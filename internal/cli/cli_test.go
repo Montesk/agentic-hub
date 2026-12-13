@@ -738,6 +738,20 @@ func (t *cliSuite) TestTheSkillForEveryProjectOfTheUser() {
 	t.Equal(t.ok("skill", "show"), t.read(target))
 }
 
+func (t *cliSuite) TestCodexCanUseTheHubIndependentlyAndBothCopiesCanBeRefreshed() {
+	codex := filepath.Join(t.userDir, ".agents", "skills", "agentic-hub", "SKILL.md")
+	claude := filepath.Join(t.userDir, ".claude", "skills", "agentic-hub", "SKILL.md")
+
+	t.ok("skill", "install", "--user", "--agent", "codex")
+	t.Equal(t.ok("skill", "show"), t.read(codex))
+	t.NoDirExists(filepath.Join(t.userDir, ".claude"))
+
+	t.exe = filepath.Join(t.home, "new", "hub.exe")
+	t.ok("skill", "install", "--user", "--agent", "all")
+	t.Equal(t.ok("skill", "show"), t.read(codex))
+	t.Equal(t.read(codex), t.read(claude))
+}
+
 // A project stays free of the hub in its repository: the installed copy is on the ignore list of the clone.
 func (t *cliSuite) TestTheSkillForOneProjectIsHiddenFromItsRepository() {
 	exclude := filepath.Join(t.orbit(), ".git", "info", "exclude")
@@ -754,9 +768,21 @@ func (t *cliSuite) TestTheSkillForOneProjectIsHiddenFromItsRepository() {
 	t.ok("skill", "install", "--project", "orbit")
 	t.Equal("# local ignores\n/.claude/skills/agentic-hub/\n", t.read(exclude), "a second install adds no second line")
 
+	t.ok("skill", "install", "--project", "orbit", "--agent", "all")
+	t.ok("skill", "install", "--project", "orbit", "--agent", "codex")
+	t.Equal("# local ignores\n/.claude/skills/agentic-hub/\n/.agents/skills/agentic-hub/\n", t.read(exclude))
+	t.Equal(t.read(target), t.read(filepath.Join(t.orbit(), ".agents", "skills", "agentic-hub", "SKILL.md")))
+
 	out = t.ok("skill", "install", "--project", "web-deploy")
 	t.NotContains(out, "hidden", "a folder that is not a clone has no repository to hide from")
 	t.FileExists(filepath.Join(t.server(), ".claude", "skills", "agentic-hub", "SKILL.md"))
+}
+
+func (t *cliSuite) TestAProjectCopyIsWrittenOnlyAfterTheExclusionSucceeds() {
+	t.write(filepath.Join(t.orbit(), ".git", "info", "exclude", "blocked"), "")
+	t.Contains(t.fails("skill", "install", "--project", "orbit", "--agent", "all"), "exclude")
+	t.NoDirExists(filepath.Join(t.orbit(), ".agents"))
+	t.NoDirExists(filepath.Join(t.orbit(), ".claude"))
 }
 
 func (t *cliSuite) TestTheSkillIntoAnyFolderAndOnlyOnePlaceAtATime() {
@@ -768,6 +794,8 @@ func (t *cliSuite) TestTheSkillIntoAnyFolderAndOnlyOnePlaceAtATime() {
 	t.Contains(t.fails("skill", "install"), "say where, once")
 	t.Contains(t.fails("skill", "install", "--user", "--project", "orbit"), "say where, once")
 	t.Contains(t.fails("skill", "install", "--project", "nobody"), `no project "nobody"`)
+	t.Contains(t.fails("skill", "install", "--user", "--agent", "other"), "choose codex, claude or all")
+	t.Contains(t.fails("skill", "install", "--dir", dir, "--agent", "codex"), "agent")
 }
 
 // --- the rest
