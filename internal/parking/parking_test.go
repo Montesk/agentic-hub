@@ -348,6 +348,28 @@ func (t *parkingSuite) TestWaitIsEndedByNewsThatComesLater() {
 	t.Equal(news, called.News)
 }
 
+func (t *parkingSuite) TestTheLastSleepStopsAtTheCutoffAndNewsAtThatInstantWaits() {
+	until := t.now.Add(65 * time.Second)
+	reader := ticket(e1)
+	reader.Until = until
+	t.onSleep = func(n int) error {
+		if n == 2 {
+			t.board.last[deploy] = 1
+		}
+
+		return nil
+	}
+	out, err := t.waiter.Wait(context.Background(), reader, time.Hour)
+	t.Require().NoError(err)
+	t.True(out.Expired)
+	t.True(t.now.Equal(until))
+	t.Equal(Left, t.spot(e1).State)
+	end, err := t.lot.Deadline(e1)
+	t.Require().NoError(err)
+	t.True(end.IsZero())
+	t.Equal([]News{{Topic: deploy, First: 1, Last: 1}}, t.wait(e1))
+}
+
 func (t *parkingSuite) TestWaitGivesUpWhenThereIsNoNews() {
 	out, err := t.waiter.Wait(context.Background(), ticket(e1), 25*time.Minute)
 

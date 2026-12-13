@@ -15,6 +15,7 @@ Measure the cost of waiting as chat histories and the number of active sessions 
 - Stopping multiple sessions (2026-12-09)
 - Codex and Claude Code skill installation (2026-12-14)
 - Per-session acknowledgment and redelivery after interrupted waits (2026-12-14)
+- Timed parking across waits and replies (2026-12-14)
 
 ## Future work
 

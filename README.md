@@ -111,6 +111,16 @@ the timeout expires or another session requests a stop. Each new wait may cost a
 When upgrading, rerun `make skill-install AGENT=all` for both tools or select the one you use. Sessions
 running an older skill will keep seeing the same notifications until they acknowledge them.
 
+| Command | When the wait ends |
+|---|---|
+| `hub park 2h` | Start a two-hour window, including time spent handling messages. |
+| `hub park --until 03:00` | Stop at 03:00 today on the local clock. A past cutoff ends immediately. |
+| `hub park --wait 10m` | Cap this command at ten minutes, keeping any earlier session cutoff. |
+| `hub park` | Resume the current window. With no window, wait up to 25 minutes. |
+
+After news, acknowledge each chat and resume with `hub park`. Repeating `hub park 2h` starts a new
+two-hour window. A deadline ends waiting. It cannot interrupt work already running in an agent.
+
 Use `hub unpark <project>.<id>` to stop one session, `hub unpark <project>` for a project or `hub unpark --all`
 for every session. A waiting session checks for stop requests every few seconds. A busy one checks the next
 time it parks.

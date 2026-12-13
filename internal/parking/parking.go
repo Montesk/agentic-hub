@@ -43,6 +43,8 @@ const (
 // ReasonUnparked is the reason a session leaves with when it answers a request to stop waiting.
 const ReasonUnparked = "unparked"
 
+const reasonDeadline = "deadline reached"
+
 // State is what a session does now, read from its journal.
 type State string
 
@@ -74,6 +76,7 @@ type Ticket struct {
 	Agent   string            `json:"agent,omitempty"`   // claude, codex, ...
 	Dir     string            `json:"dir,omitempty"`     // the folder it works in
 	Note    string            `json:"note,omitempty"`    // what it waits for, in its own words
+	Until   time.Time         `json:"until,omitzero"`    // session deadline across individual waits
 	Refs    map[string]string `json:"refs,omitempty"`    // what else its tools know it by, by kind
 }
 
@@ -232,6 +235,31 @@ func (l Lot) Asked(p party.Party) (*Event, error) {
 	return asked, nil
 }
 
+// Deadline returns the cutoff to resume after news or a shorter command timeout.
+func (l Lot) Deadline(p party.Party) (time.Time, error) {
+	if err := p.Check(); err != nil {
+		return time.Time{}, err
+	}
+
+	events, err := readEvents(l.journal(p))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, err
+	}
+
+	var until time.Time
+
+	for _, e := range events {
+		switch {
+		case e.Event == EventParked && e.Ticket != nil:
+			until = e.Ticket.Until
+		case e.Event == EventLeft && (e.Reason == ReasonUnparked || e.Reason == reasonDeadline):
+			until = time.Time{}
+		}
+	}
+
+	return until, nil
+}
+
 // Seen returns the last acknowledged position per topic. Pin a newly discovered topic immediately
 // before its first pending message, so it survives the freshness cutoff and the reader's own replies.
 func (l Lot) Seen(p party.Party) (map[string]int, error) {
@@ -338,6 +366,9 @@ func (l Lot) spot(path string) (Spot, bool) {
 			s.State, s.News = Called, e.News
 		case EventLeft:
 			s.State, s.News = Left, nil
+			if e.Reason == ReasonUnparked || e.Reason == reasonDeadline || !s.Until.After(l.now()) {
+				s.Until = time.Time{}
+			}
 		default:
 			continue
 		}
@@ -450,6 +481,7 @@ type Waiter struct {
 // Outcome is how a wait ended: with news, with a request to stop waiting, or, when it holds neither, because
 // the limit passed.
 type Outcome struct {
+	Expired  bool      // the session deadline was reached
 	News     []News    // what was handed to the session
 	Unparked bool      // the session was asked to stop waiting, and left
 	Reason   string    // the reason of the one who asked, when one was given
@@ -492,6 +524,10 @@ func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) (Outcom
 	}
 
 	deadline := w.Lot.now().Add(limit)
+	if !t.Until.IsZero() && t.Until.Before(deadline) {
+		deadline = t.Until
+	}
+
 	for {
 		out, asked, err := w.asked(t)
 		if err != nil {
@@ -502,9 +538,19 @@ func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) (Outcom
 			return out, nil
 		}
 
-		news, err := w.Source.Unseen(t.Party, seen, w.Lot.now().Add(-fresh))
+		now := w.Lot.now()
+		if !t.Until.IsZero() && !now.Before(t.Until) {
+			return Outcome{Expired: true}, w.Lot.Leave(t.Party, reasonDeadline)
+		}
+
+		news, err := w.Source.Unseen(t.Party, seen, now.Add(-fresh))
 		if err != nil {
 			return Outcome{}, w.leave(t, "error", err)
+		}
+
+		// A long scan can cross the cutoff. Leave those messages for the next session window.
+		if !t.Until.IsZero() && !w.Lot.now().Before(t.Until) {
+			return Outcome{Expired: true}, w.Lot.Leave(t.Party, reasonDeadline)
 		}
 
 		if len(news) > 0 {
@@ -519,7 +565,7 @@ func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) (Outcom
 			return Outcome{}, w.leave(t, "error", err)
 		}
 
-		if err := sleep(ctx, every); err != nil {
+		if err := sleep(ctx, min(every, max(0, deadline.Sub(w.Lot.now())))); err != nil {
 			return Outcome{}, w.leave(t, "interrupted", err)
 		}
 	}

@@ -1,5 +1,11 @@
 # History
 
+## 2026-12-14 — Timed parking
+
+`hub park 2h` and `hub park --until 03:00` set a session cutoff. Each resumed wait uses the time left
+after handling news. `--wait` still caps an individual command. The last polling interval is shortened
+to end at the earlier limit.
+
 ## 2026-12-14 — Recovering missed notifications
 
 An interrupted turn could lose a wake-up because delivery advanced the reader's position. Each new

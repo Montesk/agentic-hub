@@ -113,7 +113,7 @@ A file wakes nobody up. A session that should react to messages parks: it tells 
 waits until a chat of its project has news for it.
 
 ```
-hub park [--note "..."] [--session "<the name its own tool gives it>"] [--wait 110m] [--fresh 24h]
+hub park [<duration> | --until HH:MM] [--note "..."] [--session "<name>"] [--wait 110m] [--fresh 24h]
 hub ack <chat> <last> [--project <id>] [--id <session-id>]
 hub unpark [<session> | <project>]... [--all] [--reason "..."]
 hub parking [--project <id>] [--all]
@@ -121,6 +121,13 @@ hub parking [--project <id>] [--all]
 
 - `park` writes a **ticket** for the session: project, id, agent, folder, a note, the name and the ids its own
   tools know it by. The hub finds the session by it later. A token is never written.
+- `hub park 2h` saves a cutoff two hours from now in the ticket's `until` field. `hub park --until 03:00`
+  uses today's local time and ends immediately if it has passed. Use a duration to cross midnight.
+- A new duration or `--until` replaces the old cutoff. Plain `hub park` resumes the saved window for this
+  session after news, a short timeout or an interruption. `--wait` can shorten one command. With neither
+  a cutoff nor `--wait`, a command waits for 25 minutes.
+- On `deadline reached` or `unparked` the session leaves, clears the cutoff and stops waiting. Any pending
+  messages remain available next time. A deadline cannot cancel work in progress outside the wait.
 - Then it looks at the chats every few seconds. It ends when there is news, with
   `news: <chat> (messages 3-4)`, or when `--wait` has passed, with `no news`. The chat identifies the writers.
 - Keep one wait running per session. The Go process checks files locally. Use the shell's completion
