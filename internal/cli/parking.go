@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,7 +33,8 @@ func newParkCommand(d Deps, opts *options) *cobra.Command {
 		Long: `park writes a ticket for your session (project, id, agent, what your tools know you by) so that the hub
 can find it, and then waits. It ends when a chat that is open in your project has messages you have not seen
 and did not write, or when --wait has passed. Every parked session gets every message; the hub remembers how
-far each one has read. Keep one wait running per session. After handling news, park again if still waiting.`,
+far each one has read. Keep one wait running per session. After handling each chat, run the printed hub ack
+command. Unacknowledged messages return on your next wait.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := opts.load(d)
@@ -103,6 +105,7 @@ far each one has read. Keep one wait running per session. After handling news, p
 
 			for _, n := range end.News {
 				fmt.Fprintf(out, "news: %s (%s)\n", n.Topic, messages(n))
+				fmt.Fprintf(out, "after handling: hub ack %s %d --project %s --id %s\n", n.Topic, n.Last, reader.Project, reader.ID)
 			}
 
 			fmt.Fprintln(out, "read:   hub chat read <chat>")
@@ -121,6 +124,43 @@ far each one has read. Keep one wait running per session. After handling news, p
 	cmd.Flags().DurationVar(&every, "every", parking.DefaultEvery, "the pause between two looks at the chats")
 	cmd.Flags().DurationVar(&fresh, "fresh", parking.DefaultFresh,
 		"in a chat you were never in: how old a message may be and still be news to you")
+
+	return cmd
+}
+
+func newAckCommand(d Deps, opts *options) *cobra.Command {
+	var who whoFlags
+
+	cmd := &cobra.Command{
+		Use:   "ack <chat> <last>",
+		Short: "confirm a notification through the last message number printed by park",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			last, err := strconv.Atoi(args[1])
+			if err != nil || last < 1 {
+				return errors.New("use the positive last message number printed by park")
+			}
+
+			cfg, err := opts.load(d)
+			if err != nil {
+				return err
+			}
+
+			reader, err := who.party(d, cfg)
+			if err != nil {
+				return err
+			}
+
+			if err := parkingLot(d, cfg).Ack(reader, args[0], last); err != nil {
+				return err
+			}
+
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s acknowledged %s through message %d\n", reader, args[0], last)
+
+			return err
+		},
+	}
+	who.add(cmd)
 
 	return cmd
 }

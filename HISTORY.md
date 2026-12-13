@@ -1,5 +1,11 @@
 # History
 
+## 2026-12-14 — Recovering missed notifications
+
+An interrupted turn could lose a wake-up because delivery advanced the reader's position. Each new
+notification stays pending until that session acknowledges it with `hub ack`. Earlier journals keep
+their existing positions. The shared skill describes how to collect the wait result and recover safely.
+
 ## 2026-12-14 — Codex and Claude Code skill installation
 
 Choose `--agent codex`, `--agent claude` or `--agent all`. The installer prepares Git exclusions before

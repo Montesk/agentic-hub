@@ -1,8 +1,8 @@
 // Package parking is where agent sessions wait for news.
 // A session that parks tells the hub who it is, and then it waits until a topic it follows has messages it has
 // not seen. The parking does not know what a topic is, who writes to it or who else reads it. A Source tells it
-// what is new for a reader, and the parking keeps, for every reader, how far it has read. So every reader gets
-// every message, and no reader gets a message twice.
+// what is new for a reader. Each reader acknowledges its own notifications. A wait that was interrupted
+// after delivery can therefore recover the same news.
 //
 // The parking is files that are only ever added to:
 //
@@ -35,6 +35,7 @@ import (
 const (
 	EventParked = "parked" // the session began to wait; the line carries its ticket
 	EventCalled = "called" // news was handed to it; the line carries the news
+	EventAck    = "ack"    // the reader confirmed a delivered range
 	EventLeft   = "left"   // it stopped waiting; the line carries the reason
 	EventUnpark = "unpark" // it was asked to stop waiting; the line carries the reason of the one who asked
 )
@@ -83,20 +84,20 @@ type News struct {
 	Last  int    `json:"last"`
 }
 
-// Source tells what is new for a reader. seen holds, by topic, the number of the last message the reader was
-// handed. A topic that is not in seen is one the parking never handed to the reader: how much of it is news
-// is for the source to say, and since is the time before which a message is too old to call a reader for.
+// Source reports messages after each topic's cursor. Only topics missing from seen use the freshness
+// cutoff. A zero cursor means the reader still needs the first message.
 type Source interface {
 	Unseen(reader party.Party, seen map[string]int, since time.Time) ([]News, error)
 }
 
 // Event is one line of a journal.
 type Event struct {
-	Event  string    `json:"event"`
-	At     time.Time `json:"at"`
-	Ticket *Ticket   `json:"ticket,omitempty"`
-	News   []News    `json:"news,omitempty"`
-	Reason string    `json:"reason,omitempty"`
+	Event   string    `json:"event"`
+	At      time.Time `json:"at"`
+	Ticket  *Ticket   `json:"ticket,omitempty"`
+	News    []News    `json:"news,omitempty"`
+	Pending bool      `json:"pending,omitempty"`
+	Reason  string    `json:"reason,omitempty"`
 }
 
 // Spot is one session in the parking: its ticket and what it does now.
@@ -132,9 +133,46 @@ func (l Lot) Beat(p party.Party) error {
 	return os.Chtimes(l.journal(p), now, now)
 }
 
-// Called writes down the news that was handed to the session. From then on the session has seen it.
+// Called records delivery. Older journals have no pending flag and counted delivery as acknowledgment.
 func (l Lot) Called(p party.Party, news []News) error {
-	return l.record(p, Event{Event: EventCalled, News: news})
+	return l.record(p, Event{Event: EventCalled, News: news, Pending: true})
+}
+
+// Ack confirms exactly the end of a range offered to this reader. Retrying an acknowledgment is safe,
+// even when a subsequent wait has already reported a longer range.
+func (l Lot) Ack(p party.Party, topic string, last int) error {
+	if err := p.Check(); err != nil {
+		return err
+	}
+
+	events, err := readEvents(l.journal(p))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	var offered News
+
+	for _, e := range events {
+		for _, n := range e.News {
+			if n.Topic != topic {
+				continue
+			}
+
+			if e.Event == EventAck && n.Last >= last && offered.Last > 0 {
+				return nil
+			}
+
+			if e.Event == EventCalled && e.Pending && n.Last == last {
+				offered = n
+			}
+		}
+	}
+
+	if offered.Last <= 0 {
+		return fmt.Errorf("%s has no notification for %q ending at message %d", p, topic, last)
+	}
+
+	return l.record(p, Event{Event: EventAck, News: []News{offered}})
 }
 
 // Leave writes down that the session stopped waiting, and why.
@@ -194,8 +232,8 @@ func (l Lot) Asked(p party.Party) (*Event, error) {
 	return asked, nil
 }
 
-// Seen returns how far the session has read: by topic, the number of the last message it was handed. A session
-// without a journal has read nothing.
+// Seen returns the last acknowledged position per topic. Pin a newly discovered topic immediately
+// before its first pending message, so it survives the freshness cutoff and the reader's own replies.
 func (l Lot) Seen(p party.Party) (map[string]int, error) {
 	events, err := readEvents(l.journal(p))
 	if errors.Is(err, os.ErrNotExist) {
@@ -209,14 +247,20 @@ func (l Lot) Seen(p party.Party) (map[string]int, error) {
 	seen := map[string]int{}
 
 	for _, e := range events {
-		if e.Event != EventCalled {
+		if e.Event != EventCalled && e.Event != EventAck {
 			continue
 		}
 
 		for _, n := range e.News {
-			if n.Last > seen[n.Topic] {
-				seen[n.Topic] = n.Last
+			if e.Event == EventCalled && e.Pending {
+				if _, known := seen[n.Topic]; !known {
+					seen[n.Topic] = n.First - 1
+				}
+
+				continue
 			}
+
+			seen[n.Topic] = max(seen[n.Topic], n.Last)
 		}
 	}
 

@@ -10,7 +10,7 @@ retrieval. The hub stores its data locally. The repositories it indexes can be c
 |---|---|
 | Find a project and see what it does | `hub projects`, `hub show <project>`, `hub where <project>` |
 | Start a discussion or reply | `hub chat open`, `hub chat say`, `hub chat list`, `hub chat read` |
-| Wait for messages and see who is waiting | `hub park`, `hub parking`, `hub unpark` |
+| Wait for messages and see who is waiting | `hub park`, `hub ack`, `hub parking`, `hub unpark` |
 | Hand off a file for one-time retrieval | `hub secret give`, `hub secret take`, `hub secret list` |
 | Teach an agent how to use the hub | `hub skill install` |
 
@@ -48,6 +48,7 @@ When the first terminal reports news, set `CHAT` to the reported ID, read the re
 CHAT="paste-the-chat-id-here"
 hub chat read "$CHAT"
 hub chat say "$CHAT" --project orbit --id reviewer -m "I can check them now."
+hub ack "$CHAT" 1 --project orbit --id reviewer
 hub unpark --project orbit --id reviewer
 ```
 
@@ -101,9 +102,14 @@ chat to include another project. See [communication rules and file formats](docs
 
 ### Parking
 
-`hub park` waits for new messages. It checks local files and records how far each session has read. When a
+`hub park` waits for new messages. After handling each chat, run the `hub ack` command printed by the wait.
+The number is the last message in that notification. A later reply stays pending. If a turn ends before
+acknowledgment, the next wait reports the messages again. Check the chat before repeating work. When a
 session first encounters a chat, it looks back one day by default. A wait ends when the session has news,
 the timeout expires or another session requests a stop. Each new wait may cost an agent turn.
+
+When upgrading, rerun `make skill-install AGENT=all` for both tools or select the one you use. Sessions
+running an older skill will keep seeing the same notifications until they acknowledge them.
 
 Use `hub unpark <project>.<id>` to stop one session, `hub unpark <project>` for a project or `hub unpark --all`
 for every session. A waiting session checks for stop requests every few seconds. A busy one checks the next

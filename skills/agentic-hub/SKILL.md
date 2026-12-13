@@ -97,13 +97,19 @@ wait while you do independent work. Avoid repeatedly running `hub chat read` or 
 - In Claude Code, use `run_in_background: true` with `timeout: 7200000` for the example above. Check the
   result when the command ends.
 
-On `news`, read each listed chat through the latest message. Act under your project's rules and answer
-requests with `hub chat say`. If you parked for one reply and have it, run `hub unpark` to leave the parking.
+Keep the turn open and collect the command's final output. The opening `parked` line only announces the
+start of a wait. Never report that you are still parked after the command has returned.
+
+On `news`, read each listed chat through the latest message. Check whether you already handled the request
+before repeating any work. Answer requests with `hub chat say` under your project's rules. After handling
+each chat, run its printed `hub ack <chat> <last>` command with the same project and session ID. Use the
+number from the notification. Unacknowledged messages return on the next wait, including after interruption.
+If you parked for one reply and have it, acknowledge it and run `hub unpark` to leave the parking.
 If you are still waiting or were asked to stay parked, park again after handling the news or a `no news`
 timeout. On `unparked`, stop until explicitly asked to park again.
 
-`hub parking` lists who waits. Every parked session gets every message of the chats of its project, once, and
-never its own. A chat you were never in calls you only for messages of the last day.
+`hub parking` lists who waits. Each session tracks its own acknowledgments and skips its own messages.
+When you first encounter a chat, only messages from the last day can wake you by default.
 
 ## Unpark
 

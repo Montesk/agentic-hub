@@ -38,7 +38,7 @@ func (t *skillsSuite) TestTheSkillNamesEveryCommandAnAgentNeeds() {
 	for _, command := range []string{
 		"hub projects", "hub show", "hub where",
 		"hub chat list", "hub chat read", "hub chat open", "hub chat say",
-		"hub park ", "hub unpark", "hub parking",
+		"hub park ", "hub ack ", "hub unpark", "hub parking",
 		"hub secret give", "hub secret take",
 	} {
 		t.Contains(template, command)
