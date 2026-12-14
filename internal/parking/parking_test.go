@@ -234,7 +234,7 @@ func (t *parkingSuite) TestTheJournalIsOnlyAddedTo() {
 	t.Require().NoError(err)
 	t.Equal(string(first), string(all[:len(first)]), "the first line is still the first line, unchanged")
 	t.Equal(`{"event":"parked","at":"2026-12-08T22:00:00+03:00","ticket":{"project":"web-deploy","id":"e1","session":"Release engineer","agent":"claude","dir":"/work/web-deploy","note":"waiting for deploy requests","refs":{"claude-session":"abc-123"}}}
-{"event":"called","at":"2026-12-08T23:00:00+03:00","news":[{"topic":"staging-deploy","first":1,"last":2}]}
+{"event":"called","at":"2026-12-08T23:00:00+03:00","news":[{"topic":"staging-deploy","first":1,"last":2}],"pending":true}
 {"event":"left","at":"2026-12-08T23:00:00+03:00","reason":"the session was closed"}
 `, string(all))
 }
@@ -286,18 +286,36 @@ func (t *parkingSuite) TestAnEmptyParking() {
 	t.Empty(seen, "a session that never parked has read nothing")
 }
 
-func (t *parkingSuite) TestWhatASessionHasSeenIsTheLastMessageItWasHandedInEveryTopic() {
+func (t *parkingSuite) TestAcknowledgmentsAreIndependentForEachReaderAndTopic() {
 	t.Require().NoError(t.lot.Park(ticket(e1)))
 	t.Require().NoError(t.lot.Called(e1, []News{{Topic: deploy, First: 1, Last: 2}, {Topic: review, First: 4, Last: 4}}))
+	t.Require().NoError(t.lot.Ack(e1, deploy, 2))
 	t.Require().NoError(t.lot.Park(ticket(e1)))
 	t.Require().NoError(t.lot.Called(e1, []News{{Topic: deploy, First: 3, Last: 5}}))
+	t.Require().NoError(t.lot.Ack(e1, deploy, 5))
 	t.Require().NoError(t.lot.Leave(e1, "done"))
 	t.Require().NoError(t.lot.Called(e2, []News{{Topic: deploy, First: 1, Last: 9}}))
+	t.Require().Error(t.lot.Ack(e1, deploy, 9))
+	t.Require().Error(t.lot.Ack(e2, review, 4))
 
 	seen, err := t.lot.Seen(e1)
 
 	t.Require().NoError(err)
-	t.Equal(map[string]int{deploy: 5, review: 4}, seen, "each session has a place of its own")
+	t.Equal(map[string]int{deploy: 5, review: 3}, seen, "the first pending review still starts at four")
+}
+
+func (t *parkingSuite) TestLegacyCallsStayReadAndNewCallsSurviveAnInterruptedTurn() {
+	t.Require().NoError(t.lot.record(e1, Event{Event: EventCalled, News: []News{{Topic: deploy, First: 1, Last: 2}}}))
+	t.board.last[deploy] = 3
+	t.Equal([]News{{Topic: deploy, First: 3, Last: 3}}, t.wait(e1))
+	t.board.last[deploy] = 4
+	t.Equal([]News{{Topic: deploy, First: 3, Last: 4}}, t.wait(e1))
+
+	t.Require().NoError(t.lot.Ack(e1, deploy, 3))
+	before := t.journal(e1)
+	t.Require().NoError(t.lot.Ack(e1, deploy, 3))
+	t.Equal(before, t.journal(e1))
+	t.Equal([]News{{Topic: deploy, First: 4, Last: 4}}, t.wait(e1))
 }
 
 func (t *parkingSuite) TestWaitEndsAtOnceWhenNewsAlreadyWaits() {
@@ -328,6 +346,28 @@ func (t *parkingSuite) TestWaitIsEndedByNewsThatComesLater() {
 	called := t.spot(e1)
 	t.Equal(Called, called.State)
 	t.Equal(news, called.News)
+}
+
+func (t *parkingSuite) TestTheLastSleepStopsAtTheCutoffAndNewsAtThatInstantWaits() {
+	until := t.now.Add(65 * time.Second)
+	reader := ticket(e1)
+	reader.Until = until
+	t.onSleep = func(n int) error {
+		if n == 2 {
+			t.board.last[deploy] = 1
+		}
+
+		return nil
+	}
+	out, err := t.waiter.Wait(context.Background(), reader, time.Hour)
+	t.Require().NoError(err)
+	t.True(out.Expired)
+	t.True(t.now.Equal(until))
+	t.Equal(Left, t.spot(e1).State)
+	end, err := t.lot.Deadline(e1)
+	t.Require().NoError(err)
+	t.True(end.IsZero())
+	t.Equal([]News{{Topic: deploy, First: 1, Last: 1}}, t.wait(e1))
 }
 
 func (t *parkingSuite) TestWaitGivesUpWhenThereIsNoNews() {
@@ -383,9 +423,10 @@ func (t *parkingSuite) TestEveryWaitingSessionGetsTheNews() {
 	t.Equal(want, t.wait(orbit), "a session of another project")
 }
 
-func (t *parkingSuite) TestASessionIsNotHandedTheSameNewsTwice() {
+func (t *parkingSuite) TestAcknowledgedNewsIsNotHandedToTheSessionTwice() {
 	t.board.last[deploy] = 2
 	t.Equal([]News{{Topic: deploy, First: 1, Last: 2}}, t.wait(e1))
+	t.Require().NoError(t.lot.Ack(e1, deploy, 2))
 
 	t.onSleep = func(n int) error {
 		if n == 2 {
@@ -409,6 +450,7 @@ func (t *parkingSuite) TestASessionIsNotHandedTheSameNewsTwice() {
 // messages are old enough to be left alone is for the source to know.
 func (t *parkingSuite) TestTheSourceIsAskedForTheReaderWithWhatItHasSeen() {
 	t.Require().NoError(t.lot.Called(e1, []News{{Topic: deploy, First: 1, Last: 4}}))
+	t.Require().NoError(t.lot.Ack(e1, deploy, 4))
 	t.waiter.Fresh = 6 * time.Hour
 
 	_, err := t.waiter.Wait(context.Background(), ticket(e1), 2*time.Minute)

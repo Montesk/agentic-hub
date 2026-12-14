@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,24 +18,58 @@ import (
 // defaultWait fits under the 30 minutes an agent's shell tool gives a background command by default.
 const defaultWait = 25 * time.Minute
 
+// A duration starts a new window. A wall-clock cutoff belongs to today in the command's time zone.
+// With neither option the next wait resumes the session's previous cutoff.
+func parkDeadline(lot parking.Lot, reader party.Party, now time.Time, args []string, until string) (time.Time, error) {
+	if len(args) != 0 {
+		if until != "" {
+			return time.Time{}, errors.New("choose either a duration or --until")
+		}
+
+		duration, err := time.ParseDuration(args[0])
+		if err != nil || duration <= 0 {
+			return time.Time{}, errors.New("park duration must be positive, such as 2h or 15m")
+		}
+
+		return now.Add(duration), nil
+	}
+
+	if until == "" {
+		return lot.Deadline(reader)
+	}
+
+	clock, err := time.Parse("15:04", until)
+	if err != nil || len(until) != len("15:04") {
+		return time.Time{}, errors.New("--until expects today's local time in HH:MM format")
+	}
+
+	year, month, day := now.Date()
+
+	return time.Date(year, month, day, clock.Hour(), clock.Minute(), 0, 0, now.Location()), nil
+}
+
 // hub park: the session tells the hub who it is, and waits for news.
 func newParkCommand(d Deps, opts *options) *cobra.Command {
 	var (
-		who                  whoFlags
-		session, agent, note string
-		refs                 []string
-		wait, every, fresh   time.Duration
+		who                         whoFlags
+		session, agent, note, until string
+		refs                        []string
+		wait, every, fresh          time.Duration
 	)
 
 	cmd := &cobra.Command{
-		Use:   "park",
+		Use:   "park [duration]",
 		Short: "park your session at the hub: say who you are, then wait until a chat has news for you",
 		Long: `park writes a ticket for your session (project, id, agent, what your tools know you by) so that the hub
 can find it, and then waits. It ends when a chat that is open in your project has messages you have not seen
 and did not write, or when --wait has passed. Every parked session gets every message; the hub remembers how
-far each one has read. Keep one wait running per session. After handling news, park again if still waiting.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+far each one has read. Keep one wait running per session. After handling each chat, run the printed hub ack
+command. Unacknowledged messages return on your next wait.
+
+Start a window with 'hub park 2h' or 'hub park --until 03:00' (today, local time). Resume with 'hub park'
+after handling news. Use --wait to cap an individual command. Stop after 'deadline reached' or 'unparked'.`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := opts.load(d)
 			if err != nil {
 				return err
@@ -45,8 +80,17 @@ far each one has read. Keep one wait running per session. After handling news, p
 				return err
 			}
 
+			lot := parkingLot(d, cfg)
+			now := d.Now()
+
+			deadline, err := parkDeadline(lot, reader, now, args, until)
+			if err != nil {
+				return err
+			}
+
 			ticket := parking.Ticket{
 				Party:   reader,
+				Until:   deadline,
 				Session: session,
 				Agent:   firstNonEmpty(agent, agentInEnv(d)),
 				Note:    note,
@@ -72,17 +116,28 @@ far each one has read. Keep one wait running per session. After handling news, p
 			}
 
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "parked: %s, waiting up to %s for news\n", reader, wait)
+			limit := wait
+
+			if !deadline.IsZero() {
+				remaining := max(0, deadline.Sub(now))
+				if !cmd.Flags().Changed("wait") || remaining < limit {
+					limit = remaining
+				}
+
+				fmt.Fprintf(out, "session deadline: %s\n", deadline.In(now.Location()).Format(time.RFC3339))
+			}
+
+			fmt.Fprintf(out, "parked: %s, waiting up to %s for news\n", reader, limit)
 
 			waiter := parking.Waiter{
-				Lot:    parkingLot(d, cfg),
+				Lot:    lot,
 				Source: chatNews{chats: chatStore(d, cfg)},
 				Every:  every,
 				Fresh:  fresh,
 				Sleep:  d.Sleep,
 			}
 
-			end, err := waiter.Wait(cmd.Context(), ticket, wait)
+			end, err := waiter.Wait(cmd.Context(), ticket, limit)
 			if err != nil {
 				return err
 			}
@@ -95,14 +150,21 @@ far each one has read. Keep one wait running per session. After handling news, p
 				return nil
 			}
 
+			if end.Expired {
+				fmt.Fprintln(out, "deadline reached. Do not park again until you are told to.")
+
+				return nil
+			}
+
 			if len(end.News) == 0 {
-				fmt.Fprintf(out, "no news in %s. Park again to keep waiting.\n", wait)
+				fmt.Fprintf(out, "no news in %s. Park again to keep waiting.\n", limit)
 
 				return nil
 			}
 
 			for _, n := range end.News {
 				fmt.Fprintf(out, "news: %s (%s)\n", n.Topic, messages(n))
+				fmt.Fprintf(out, "after handling: hub ack %s %d --project %s --id %s\n", n.Topic, n.Last, reader.Project, reader.ID)
 			}
 
 			fmt.Fprintln(out, "read:   hub chat read <chat>")
@@ -117,10 +179,48 @@ far each one has read. Keep one wait running per session. After handling news, p
 	cmd.Flags().StringVar(&agent, "agent", "", "which agent you are: claude, codex, ... (default: read from the environment)")
 	cmd.Flags().StringVar(&note, "note", "", "what you wait for, in a few words")
 	cmd.Flags().StringArrayVar(&refs, "ref", nil, "what else your tools know your session by, as kind=value; may be given several times")
-	cmd.Flags().DurationVar(&wait, "wait", defaultWait, "how long to wait before giving up, such as 25m or 110m")
+	cmd.Flags().StringVar(&until, "until", "", "end the session's waits today at local HH:MM")
+	cmd.Flags().DurationVar(&wait, "wait", defaultWait, "limit this command only (a timed session otherwise waits until its deadline)")
 	cmd.Flags().DurationVar(&every, "every", parking.DefaultEvery, "the pause between two looks at the chats")
 	cmd.Flags().DurationVar(&fresh, "fresh", parking.DefaultFresh,
 		"in a chat you were never in: how old a message may be and still be news to you")
+
+	return cmd
+}
+
+func newAckCommand(d Deps, opts *options) *cobra.Command {
+	var who whoFlags
+
+	cmd := &cobra.Command{
+		Use:   "ack <chat> <last>",
+		Short: "confirm a notification through the last message number printed by park",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			last, err := strconv.Atoi(args[1])
+			if err != nil || last < 1 {
+				return errors.New("use the positive last message number printed by park")
+			}
+
+			cfg, err := opts.load(d)
+			if err != nil {
+				return err
+			}
+
+			reader, err := who.party(d, cfg)
+			if err != nil {
+				return err
+			}
+
+			if err := parkingLot(d, cfg).Ack(reader, args[0], last); err != nil {
+				return err
+			}
+
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s acknowledged %s through message %d\n", reader, args[0], last)
+
+			return err
+		},
+	}
+	who.add(cmd)
 
 	return cmd
 }
@@ -269,9 +369,10 @@ func unparkTargets(cfg *config.Loaded, spots []parking.Spot, args []string) ([]p
 	return targets, nil
 }
 
-// waits reports whether the session waits, or works on news and will wait again.
+// A session with a timed window can also be between two short waits.
 func waits(spot parking.Spot) bool {
-	return spot.State == parking.Parked || spot.State == parking.Called
+	return spot.State == parking.Parked || spot.State == parking.Called ||
+		(spot.State == parking.Left && !spot.Until.IsZero())
 }
 
 // unparkOther asks another session to stop waiting, and says what will happen.
@@ -287,8 +388,12 @@ func unparkOther(out io.Writer, lot parking.Lot, spot parking.Spot, reason strin
 	}
 
 	then := "it waits: its wait ends within a few seconds"
-	if spot.State == parking.Called {
+
+	switch spot.State {
+	case parking.Called:
 		then = "it works on news: its next park ends at once"
+	case parking.Left:
+		then = "between waits: its next park ends at once"
 	}
 
 	_, err := fmt.Fprintf(out, "%s: asked to stop waiting; %s\n", spot, then)
@@ -299,22 +404,22 @@ func unparkOther(out io.Writer, lot parking.Lot, spot parking.Spot, reason strin
 // unparkSelf ends the waiting of the session that runs the command. A wait that runs is asked to stop, so
 // that the hub park of the session ends by itself. A session that works on news has no wait to end: it leaves.
 func unparkSelf(out io.Writer, lot parking.Lot, spots []parking.Spot, self party.Party, reason string) error {
-	state := parking.Left
+	var own parking.Spot
 
 	for _, spot := range spots {
 		if spot.Party == self {
-			state = spot.State
+			own = spot
 		}
 	}
 
-	switch state {
-	case parking.Parked:
+	switch {
+	case own.State == parking.Parked:
 		if err := lot.Unpark(self, reason); err != nil {
 			return err
 		}
 
 		fmt.Fprintf(out, "%s: unparked; your hub park ends within a few seconds\n", self)
-	case parking.Called:
+	case waits(own):
 		if err := lot.Leave(self, parking.ReasonUnparked); err != nil {
 			return err
 		}

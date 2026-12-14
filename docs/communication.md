@@ -23,7 +23,7 @@ A message is published in a chat. It is not sent to anybody.
 | a message | a text with its writer and its time. It has no receiver |
 | a reader | a parked session. It gets every message of the chats that are open in its project, and the hub keeps how far it has read |
 
-- One writer, many readers: every reader gets every message, and each reader gets it once.
+- Every reader receives messages independently and acknowledges its own notifications.
 - Two sessions of one project are two sessions like any other two. Nothing in the hub, and nothing an agent
   does, asks whether a writer and a reader share a project.
 - The parking does not know the chats. It asks one question, "what has this reader not seen", and keeps the
@@ -113,21 +113,31 @@ A file wakes nobody up. A session that should react to messages parks: it tells 
 waits until a chat of its project has news for it.
 
 ```
-hub park [--note "..."] [--session "<the name its own tool gives it>"] [--wait 110m] [--fresh 24h]
+hub park [<duration> | --until HH:MM] [--note "..."] [--session "<name>"] [--wait 110m] [--fresh 24h]
+hub ack <chat> <last> [--project <id>] [--id <session-id>]
 hub unpark [<session> | <project>]... [--all] [--reason "..."]
 hub parking [--project <id>] [--all]
 ```
 
 - `park` writes a **ticket** for the session: project, id, agent, folder, a note, the name and the ids its own
   tools know it by. The hub finds the session by it later. A token is never written.
+- `hub park 2h` saves a cutoff two hours from now in the ticket's `until` field. `hub park --until 03:00`
+  uses today's local time and ends immediately if it has passed. Use a duration to cross midnight.
+- A new duration or `--until` replaces the old cutoff. Plain `hub park` resumes the saved window for this
+  session after news, a short timeout or an interruption. `--wait` can shorten one command. With neither
+  a cutoff nor `--wait`, a command waits for 25 minutes.
+- On `deadline reached` or `unparked` the session leaves, clears the cutoff and stops waiting. Any pending
+  messages remain available next time. A deadline cannot cancel work in progress outside the wait.
 - Then it looks at the chats every few seconds. It ends when there is news, with
   `news: <chat> (messages 3-4)`, or when `--wait` has passed, with `no news`. The chat identifies the writers.
 - Keep one wait running per session. The Go process checks files locally. Use the shell's completion
   notification or wait on that same command while doing independent work. Read the listed chats on news.
-  For a one-off request, run `hub unpark` when the answer arrives. For ongoing work, park again.
-- **Every parked session gets every message**, except the ones it wrote itself. The hub keeps, for each session,
-  the number of the last message it was handed in each chat: so no session gets a message twice, and no session
-  takes a message away from another.
+  Keep the turn open until you have collected the final output. A wait ends on the first notification.
+- After handling each chat, run the printed `hub ack` command. Use the same session and the last number
+  from that notification. Repeating an acknowledgment is safe. Acknowledging an older range leaves later
+  messages pending. Reading, replying and unparking do not acknowledge messages.
+- If the turn ends early, the same session can park again to recover pending news. Check the chat before
+  repeating work. After a one-off reply, acknowledge it and run `hub unpark`. For ongoing work, park again.
 - After `chat open` and `chat say` the tool tells the writer which parked sessions get the message now, or that
   the message waits in the chat.
 
@@ -135,7 +145,8 @@ Where a session starts to read a chat:
 
 | The session and the chat | It starts |
 |---|---|
-| it was handed news of the chat before | after the last message it was handed |
+| it has pending news | at the first unacknowledged message, regardless of age |
+| it has acknowledged news | after the last message it acknowledged |
 | it wrote in the chat, and was never handed news of it | after its own first message: what stood before that, it had read |
 | it was never in the chat | at the first message that is not older than a day (`--fresh`) |
 
@@ -172,14 +183,16 @@ parking/<project>/<id>.jsonl        the journal of one session: one JSON line pe
 
 ```
 {"event":"parked","at":"2026-12-08T22:00:00+03:00","ticket":{"project":"web-deploy","id":"m7c2xa","session":"Release engineer","agent":"claude","dir":"...","note":"waiting for deploy requests","refs":{"claude-session":"..."}}}
-{"event":"called","at":"2026-12-08T23:00:00+03:00","news":[{"topic":"2026-12-08-orbit+web-deploy-staging-deploy","first":1,"last":1}]}
+{"event":"called","at":"2026-12-08T23:00:00+03:00","news":[{"topic":"2026-12-08-orbit+web-deploy-staging-deploy","first":1,"last":1}],"pending":true}
+{"event":"ack","at":"2026-12-08T23:01:00+03:00","news":[{"topic":"2026-12-08-orbit+web-deploy-staging-deploy","first":1,"last":1}]}
 {"event":"left","at":"2026-12-08T23:30:00+03:00","reason":"no news"}
 {"event":"parked","at":"2026-12-08T23:30:05+03:00","ticket":{...}}
 {"event":"unpark","at":"2026-12-08T23:40:00+03:00","reason":"review complete"}
 {"event":"left","at":"2026-12-08T23:40:02+03:00","reason":"unparked"}
 ```
 
-The `called` lines are also the place of the session in each chat: `last` is the last message it has seen there.
+New `called` lines with `pending: true` record delivery. An `ack` advances that session's position through
+`last` for one topic. Older `called` lines without the flag retain their original meaning as read positions.
 To the parking a chat is a topic with numbered messages, and nothing more.
 
 | State | Meaning |

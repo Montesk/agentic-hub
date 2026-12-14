@@ -329,6 +329,7 @@ func (t *cliSuite) TestTwoSessionsOfOneProjectTalkLikeAnyTwoSessions() {
 	t.Contains(out, "news: "+reviewChat+" (message 1)\n")
 
 	t.ok("chat", "say", reviewChat, "--id", "b", "-m", "Two remarks.")
+	t.ok("ack", reviewChat, "1", "--id", "b")
 	t.Contains(t.ok("park", "--id", "a"), "news: "+reviewChat+" (message 2)\n", "the answer reaches the session that asked")
 
 	t.Contains(t.ok("park", "--id", "b", "--wait", "0s"), "no news in 0s", "what a session wrote is no news to it")
@@ -337,7 +338,26 @@ func (t *cliSuite) TestTwoSessionsOfOneProjectTalkLikeAnyTwoSessions() {
 	t.Zero(t.sleeps)
 }
 
-// A message has no receiver: every session of the projects of the chat gets it, and each of them once.
+func (t *cliSuite) TestAMissedWakeupSurvivesAReplyAndTheFreshnessCutoffUntilAcknowledged() {
+	t.ask()
+	t.cwd = t.server()
+	t.env["HUB_ID"] = "e1"
+	first := t.ok("park", "--wait", "0s")
+	t.Contains(first, "hub ack "+deployChat+" 1 --project web-deploy --id e1")
+	t.Contains(t.fails("ack", deployChat, "bogus"), "positive")
+	t.Contains(t.fails("ack", deployChat, "1", "--id", "e2"), "no notification")
+	t.ok("chat", "say", deployChat, "-m", "Checking.")
+	t.now = t.now.Add(48 * time.Hour)
+	t.Contains(t.ok("park", "--wait", "0s"), "news: "+deployChat+" (message 1)")
+	t.ok("chat", "say", deployChat, "--id", "e2", "-m", "Another question.")
+	t.Contains(t.fails("ack", deployChat, "3"), "no notification")
+	t.ok("ack", deployChat, "1")
+	t.Contains(t.ok("park", "--wait", "0s"), "news: "+deployChat+" (message 3)")
+	t.ok("ack", deployChat, "3")
+	t.Contains(t.ok("park", "--wait", "0s"), "no news")
+}
+
+// Every session of the participating projects gets its own notification.
 func (t *cliSuite) TestEveryParkedSessionGetsTheMessage() {
 	t.ask()
 
@@ -347,7 +367,8 @@ func (t *cliSuite) TestEveryParkedSessionGetsTheMessage() {
 	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e2"), news, "a second session of the same project")
 	t.Contains(t.ok("park", "--project", "orbit", "--id", "p2"), news, "another session of the writer's project")
 	t.Contains(t.ok("park", "--project", "orbit", "--id", "p1", "--wait", "0s"), "no news in 0s", "not the writer")
-	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s"), "no news in 0s", "and nobody twice")
+	t.ok("ack", deployChat, "1", "--project", "web-deploy", "--id", "e1")
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s"), "no news in 0s")
 
 	t.ok("chat", "say", deployChat, "--project", "web-deploy", "--id", "e2", "-m", "I take it.")
 	t.ok("chat", "say", deployChat, "--project", "web-deploy", "--id", "e2", "-m", "Done.")
@@ -502,6 +523,74 @@ func (t *cliSuite) TestTheWriterLearnsWhichParkedSessionsGetTheMessage() {
 	t.Equal(2, t.sleeps)
 }
 
+func (t *cliSuite) TestADurationSurvivesNewsAndShortWaitsAcrossMidnight() {
+	t.cwd = t.server()
+	t.env["HUB_ID"] = "reader"
+	t.now = t.now.Add(2 * time.Hour)
+	start := t.now
+	t.ask()
+
+	out := t.ok("park", "2h")
+	t.Contains(out, "session deadline: 2026-12-09T01:40:12+03:00")
+	t.Contains(out, "news: "+deployChat)
+	t.now = t.now.Add(35 * time.Minute)
+	t.ok("ack", deployChat, "1")
+	t.Contains(t.ok("park", "--wait", "5m", "--every", "10m"), "no news in 5m0s")
+	t.True(t.now.Equal(start.Add(40 * time.Minute)))
+	t.NotContains(t.ok("park", "--id", "other", "--wait", "0s"), "session deadline")
+
+	out = t.ok("park", "--every", "2h")
+	t.Contains(out, "deadline reached")
+	t.True(t.now.Equal(start.Add(2 * time.Hour)))
+	t.NotContains(t.ok("park", "--wait", "0s"), "session deadline")
+}
+
+func (t *cliSuite) TestUntilUsesLocalTimeAndDoesNotRollOverAfterHandlingNews() {
+	t.cwd = t.server()
+	t.env["HUB_ID"] = "reader"
+	t.ask()
+	t.Contains(t.ok("park", "--until", "21:41"), "session deadline: 2026-12-08T21:41:00+03:00")
+	t.now = t.now.Add(time.Minute)
+	t.Contains(t.ok("park"), "deadline reached")
+	t.Contains(t.ok("park", "--until", "21:41"), "deadline reached")
+	t.Zero(t.sleeps)
+	t.Contains(t.ok("park", "--wait", "0s"), "news: "+deployChat)
+}
+
+func (t *cliSuite) TestUnparkCancelsTheWindowAndKeepsPendingNews() {
+	t.cwd = t.server()
+	t.env["HUB_ID"] = "reader"
+	t.ask()
+	t.Contains(t.ok("park", "15m"), "news: "+deployChat)
+	t.ok("unpark", "web-deploy.reader")
+	t.Contains(t.ok("park"), "unparked:")
+	out := t.ok("park", "--wait", "0s")
+	t.NotContains(out, "session deadline")
+	t.Contains(out, "news: "+deployChat)
+}
+
+func (t *cliSuite) TestShortTimeoutsLeaveTheSessionWindowCancellable() {
+	t.cwd = t.server()
+	t.env["HUB_ID"] = "reader"
+	t.ok("park", "2h", "--wait", "0s")
+	t.Contains(t.ok("unpark", "--all"), "between waits")
+	t.Contains(t.ok("park"), "unparked:")
+	t.ok("park", "2h", "--wait", "0s")
+	t.Contains(t.ok("unpark"), "web-deploy.reader: unparked")
+	t.NotContains(t.ok("park", "--wait", "0s"), "session deadline")
+}
+
+func (t *cliSuite) TestBadWindowsFailBeforeParking() {
+	t.cwd = t.server()
+	t.env["HUB_ID"] = "reader"
+	t.Contains(t.fails("park", "2h", "--until", "03:00"), "either")
+	t.Contains(t.fails("park", "2hours"), "positive")
+	t.Contains(t.fails("park", "0s"), "positive")
+	t.Contains(t.fails("park", "--until", "24:01"), "HH:MM")
+	t.Contains(t.fails("park", "--until", "3:0"), "HH:MM")
+	t.Equal("nobody is parked\n", t.ok("parking", "--all"))
+}
+
 func (t *cliSuite) TestAParkedSessionGivesUpAfterTheLimit() {
 	out := t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "10m", "--every", "5m")
 
@@ -582,6 +671,7 @@ func (t *cliSuite) TestASessionUnparksItself() {
 func (t *cliSuite) TestASessionThatWorksOnNewsUnparksItselfByLeaving() {
 	t.ask()
 	t.ok("park", "--project", "web-deploy", "--id", "e1")
+	t.ok("ack", deployChat, "1", "--project", "web-deploy", "--id", "e1")
 	t.Regexp(`web-deploy\.e1\s+called`, t.ok("parking"))
 
 	out := t.ok("unpark", "--project", "web-deploy", "--id", "e1")
@@ -624,6 +714,8 @@ func (t *cliSuite) TestEverySessionIsAskedToStopWaiting() {
 	t.Equal(1, t.sleeps, "it did not wait")
 
 	t.onSleep = nil
+	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s"), "news: "+deployChat, "unpark preserves pending news")
+	t.ok("ack", deployChat, "1", "--project", "web-deploy", "--id", "e1")
 	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e1", "--wait", "0s"), "no news in 0s", "told to park again, it parks")
 	t.Equal("nobody is parked\n", t.ok("unpark", "--all"))
 }
@@ -646,6 +738,7 @@ func (t *cliSuite) TestUnparkNamesSessionsAndProjects() {
 	t.Contains(out, "web-deploy.e2: asked to stop waiting")
 	t.NotContains(out, "orbit")
 
+	t.ok("ack", deployChat, "1", "--project", "orbit", "--id", "p2")
 	t.Contains(t.ok("park", "--project", "orbit", "--id", "p2", "--wait", "0s"), "no news in 0s", "orbit was not asked")
 	t.Contains(t.ok("park", "--project", "web-deploy", "--id", "e2"), "unparked: you were asked")
 	t.Equal("nobody is parked\n", t.ok("unpark", "orbit"), "no session of orbit waits any more")

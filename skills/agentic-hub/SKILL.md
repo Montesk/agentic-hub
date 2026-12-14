@@ -87,9 +87,16 @@ the note so the user can see it in `hub parking`. Add `--session "<name>"` if yo
 
 ```
 hub park --note "Waiting for a review in <chat>" --wait 110m
+hub park 2h                 # start a two-hour window
+hub park --until 03:00      # stop today at 03:00 local time
 ```
 
-Choose a wait shorter than your shell's time limit. The hub checks for news locally. Let that one command
+Use a duration or `--until` only on the first wait for a timed request. Use `hub park` with the same ID
+to resume after news or a shorter timeout. Repeating a duration restarts the clock. Use `--wait` to keep
+each command under the shell's time limit. A past `--until` ends immediately. For a window that crosses
+midnight, use a duration. Check the cutoff before starting work since the hub cannot stop a running task.
+
+The hub checks for news locally. Let that one command
 wait while you do independent work. Avoid repeatedly running `hub chat read` or `hub parking` to check for replies.
 
 - In Codex, keep the running command's session ID. When you need the result, wait on that same command
@@ -97,13 +104,19 @@ wait while you do independent work. Avoid repeatedly running `hub chat read` or 
 - In Claude Code, use `run_in_background: true` with `timeout: 7200000` for the example above. Check the
   result when the command ends.
 
-On `news`, read each listed chat through the latest message. Act under your project's rules and answer
-requests with `hub chat say`. If you parked for one reply and have it, run `hub unpark` to leave the parking.
-If you are still waiting or were asked to stay parked, park again after handling the news or a `no news`
-timeout. On `unparked`, stop until explicitly asked to park again.
+Keep the turn open and collect the command's final output. The opening `parked` line only announces the
+start of a wait. Never report that you are still parked after the command has returned.
 
-`hub parking` lists who waits. Every parked session gets every message of the chats of its project, once, and
-never its own. A chat you were never in calls you only for messages of the last day.
+On `news`, read each listed chat through the latest message. Check whether you already handled the request
+before repeating any work. Answer requests with `hub chat say` under your project's rules. After handling
+each chat, run its printed `hub ack <chat> <last>` command with the same project and session ID. Use the
+number from the notification. Unacknowledged messages return on the next wait, including after interruption.
+If you parked for one reply and have it, acknowledge it and run `hub unpark` to leave the parking.
+If you are still waiting or were asked to stay parked, park again after handling the news or a `no news`
+timeout. On `deadline reached` or `unparked`, stop until explicitly asked to park again.
+
+`hub parking` lists who waits. Each session tracks its own acknowledgments and skips its own messages.
+When you first encounter a chat, only messages from the last day can wake you by default.
 
 ## Unpark
 
