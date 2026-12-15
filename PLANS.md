@@ -16,6 +16,7 @@ Measure the cost of waiting as chat histories and the number of active sessions 
 - Codex and Claude Code skill installation (2026-12-14)
 - Per-session acknowledgment and redelivery after interrupted waits (2026-12-14)
 - Timed parking across waits and replies (2026-12-14)
+- Standalone hub initialization and skill installation without a checkout (2026-12-15)
 
 ## Future work
 

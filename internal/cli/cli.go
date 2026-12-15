@@ -84,10 +84,11 @@ func NewRootCommand(d Deps) *cobra.Command {
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.PersistentFlags().StringVar(&opts.home, "home", "",
-		"the hub's folder (default: HUB_HOME, then the folder you are in, then the folder of this binary)")
+		"the hub's folder (HUB_HOME, working folder, binary folder, then ~/.agentic-hub)")
 	root.PersistentFlags().StringVar(&opts.env, "env", "",
 		"the local file to read, config.<name>.<env>.json (default: HUB_ENV, then "+config.DefaultEnv+")")
 	root.AddCommand(
+		newInitCommand(d, opts),
 		newCheckCommand(d, opts),
 		newProjectsCommand(d, opts),
 		newShowCommand(d, opts),
@@ -129,8 +130,7 @@ func (o *options) load(d Deps) (*config.Loaded, error) {
 	return cfg, nil
 }
 
-// findHome: --home, then HUB_HOME, then the folder the command runs in or one above it, then the folder of the
-// binary or one above it (make build puts the binary into build/go/ inside the hub).
+// Keep checkout discovery ahead of the standalone installation.
 func (o *options) findHome(d Deps) (string, error) {
 	if home := firstNonEmpty(o.home, d.Getenv("HUB_HOME")); home != "" {
 		return filepath.Abs(home)
@@ -148,7 +148,11 @@ func (o *options) findHome(d Deps) (string, error) {
 		}
 	}
 
-	return "", errors.New("the hub's folder was not found: pass --home, set HUB_HOME, or use the binary built inside the hub")
+	if home, err := userHubDir(d); err == nil && config.IsHome(home) {
+		return home, nil
+	}
+
+	return "", errors.New("the hub's folder was not found: run hub init, pass --home or set HUB_HOME")
 }
 
 // projectOf returns the id a flag gives, or else the project of the folder the command runs in.

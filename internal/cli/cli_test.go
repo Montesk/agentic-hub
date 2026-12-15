@@ -160,6 +160,40 @@ func (t *cliSuite) ask() string {
 
 // --- the configuration and the projects
 
+func (t *cliSuite) TestStandaloneBinaryCanStartAHubAndInstallItsSkill() {
+	delete(t.env, "HUB_HOME")
+	t.exe = filepath.Join(t.userDir, ".local", "bin", "hub")
+	t.cwd = t.orbit()
+	home := filepath.Join(t.userDir, ".agentic-hub")
+
+	t.Contains(t.fails("check"), "hub init")
+	t.Contains(t.ok("init"), home)
+	t.Contains(t.ok("check"), "config.agentic-hub.dev.json")
+	t.NoFileExists(filepath.Join(t.cwd, config.BaseFile))
+
+	t.home = home
+	t.local("config.agentic-hub.dev.json", t.projects())
+	t.Equal(t.orbit()+"\n", t.ok("where", "orbit"))
+	t.ok("skill", "install", "--user", "--agent", "codex")
+	text := t.read(filepath.Join(t.userDir, ".agents", "skills", "agentic-hub", "SKILL.md"))
+	t.Contains(text, `"`+filepath.ToSlash(t.exe)+`" --home "`+filepath.ToSlash(home)+`"`)
+	t.Contains(t.fails("init"), "empty folder")
+	t.Contains(t.ok("projects"), "orbit")
+}
+
+func (t *cliSuite) TestInitUsesExplicitHomeBeforeEnvironmentAndPreservesDiscoveryOrder() {
+	t.env["HUB_HOME"] = filepath.Join(t.userDir, "shared hub")
+	custom := t.T().TempDir()
+	t.Contains(t.ok("init", "--home", custom), custom)
+	t.NoDirExists(t.env["HUB_HOME"])
+	t.Contains(t.ok("init"), t.env["HUB_HOME"])
+	t.Contains(t.ok("check"), "config.agentic-hub.dev.json")
+
+	delete(t.env, "HUB_HOME")
+	t.ok("init")
+	t.Contains(t.ok("projects"), "orbit", "the binary's own checkout still wins")
+}
+
 func (t *cliSuite) TestCheckPassesAndSaysWhatIsWorthKnowing() {
 	out := t.ok("check")
 

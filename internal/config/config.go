@@ -441,6 +441,11 @@ func (c *Config) CheckDisk() []Status {
 	return out
 }
 
+// IsHome recognizes a hub by the pair of configuration files in that folder.
+func IsHome(dir string) bool {
+	return isFile(filepath.Join(dir, BaseFile)) && isFile(filepath.Join(dir, SchemaFile))
+}
+
 // FindHome returns the hub's folder: the first of start and its parents that holds config.json and its schema.
 func FindHome(start string) (string, bool) {
 	dir, err := filepath.Abs(start)
@@ -449,7 +454,7 @@ func FindHome(start string) (string, bool) {
 	}
 
 	for {
-		if isFile(filepath.Join(dir, BaseFile)) && isFile(filepath.Join(dir, SchemaFile)) {
+		if IsHome(dir) {
 			return dir, true
 		}
 

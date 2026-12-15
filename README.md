@@ -18,6 +18,39 @@ Each project keeps its own build instructions and rules. The hub needs no tracke
 
 ## Quick start
 
+### Set up an installed binary
+
+On a new machine, run `hub init` once. It creates `~/.agentic-hub` with the base configuration,
+the schema and an example. It accepts a new or empty directory. To use a different directory, set
+`HUB_HOME` before running these commands. If you already have a hub, skip initialization and set
+`HUB_HOME` to its folder to keep your configuration, chats and parking journals.
+
+Create `~/.agentic-hub/config.agentic-hub.dev.json` with your projects. For example, replace the
+path below with the absolute path of a project on this machine.
+
+```json
+{
+  "$schema": "./config.schema.json",
+  "schemaVersion": 1,
+  "projects": {
+    "orbit": { "path": "/Users/me/projects/orbit", "description": "A browser game." }
+  }
+}
+```
+
+Check the paths and install the skill for Codex and Claude Code, or select just `codex` or `claude`.
+
+```sh
+hub check
+hub where orbit
+hub skill install --user --agent all
+```
+
+The installed skill records the absolute binary path and passes `--home` on every command.
+Agents can use it from the project directory without a copy of the hub source.
+
+### Build from a checkout
+
 Install Go 1.27, GNU Make and Git. On Windows, Make uses the shell from Git for Windows.
 You only need Docker to run the linter and race tests.
 
@@ -29,8 +62,8 @@ You only need Docker to run the linter and race tests.
 
 ### Try a review with two sessions
 
-Use a configured project ID in place of `orbit`. Run these commands from the hub folder with the built
-`hub` executable on your path. In the first terminal, wait for a review request.
+Use a configured project ID in place of `orbit`. With `hub` on your path, wait for a review request
+in the first terminal.
 
 ```sh
 hub park --project orbit --id reviewer --wait 10m
@@ -53,7 +86,7 @@ hub unpark --project orbit --id reviewer
 ```
 
 In the second terminal, pass the same chat ID to `hub chat read` to see the reply. A session expecting more messages
-can run `hub park` again. To stop all waiting sessions, use `make unpark`.
+can run `hub park` again. To stop all waiting sessions, use `hub unpark --all`.
 
 ## Configuration
 
@@ -89,8 +122,9 @@ A project holds only what it cannot say about itself. Stack, rules and commands 
 A project without rules of its own follows the rules of the hub. `defaultRulesPriority` in `config.json` sets the
 default for every project.
 
-The tool finds the hub by `--home`, then `HUB_HOME`, then the folder it runs in, then the folder of its binary. So
-the binary built inside the hub works from the folder of any project.
+The tool checks `--home`, `HUB_HOME`, the working directory and its parents, the binary directory
+and its parents, then `~/.agentic-hub`, in that order. Only `hub init` creates a hub. It uses
+`--home`, `HUB_HOME` or `~/.agentic-hub` and skips directory discovery.
 
 ## Features
 
@@ -108,7 +142,7 @@ acknowledgment, the next wait reports the messages again. Check the chat before 
 session first encounters a chat, it looks back one day by default. A wait ends when the session has news,
 the timeout expires or another session requests a stop. Each new wait may cost an agent turn.
 
-When upgrading, rerun `make skill-install AGENT=all` for both tools or select the one you use. Sessions
+When upgrading, rerun `hub skill install --user --agent all` for both tools or select the one you use. Sessions
 running an older skill will keep seeing the same notifications until they acknowledge them.
 
 | Command | When the wait ends |

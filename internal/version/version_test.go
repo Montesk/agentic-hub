@@ -28,6 +28,16 @@ func (t *versionSuite) TestWithoutLdflagsItSaysDev() {
 	t.Equal("hub dev (unknown)", String())
 }
 
+func (t *versionSuite) TestGoInstallUsesTheModuleVersionUnlessTheLinkerSetOne() {
+	t.Equal("dev", buildVersion("(devel)"))
+	t.Equal("dev", buildVersion(""))
+	t.Equal("v0.1.0", buildVersion("v0.1.0"))
+
+	Version = "v0.1.1"
+
+	t.Equal("v0.1.1", buildVersion("v0.1.0"))
+}
+
 func (t *versionSuite) TestItShowsWhatTheBuildSet() {
 	Version, Commit = "v0.1.0-3-gabc1234", "abc1234def"
 

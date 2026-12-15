@@ -29,7 +29,7 @@ func (t *skillsSuite) TestRenderPutsThePathsOfTheMachineIn() {
 	text := Render(`C:\Users\me\hub`, `C:\Users\me\hub\build\go\hub.exe`)
 
 	t.Contains(text, "`C:/Users/me/hub`")
-	t.Contains(text, `"C:/Users/me/hub/build/go/hub.exe"`)
+	t.Contains(text, `"C:/Users/me/hub/build/go/hub.exe" --home "C:/Users/me/hub"`)
 	t.NotContains(text, "{{", "no placeholder is left")
 	t.NotContains(text, `\`, "paths are written with forward slashes")
 }

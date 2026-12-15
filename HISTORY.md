@@ -1,5 +1,12 @@
 # History
 
+## 2026-12-15 — Standalone installation
+
+`hub init` copies the three public configuration files embedded in the binary into a new or empty
+folder. Checkout discovery still takes priority over the new `~/.agentic-hub` fallback. Installed
+skills pass the chosen home explicitly so agents can run from another project without inheriting
+shell settings. Binaries built by `go install` use the Go module version when available.
+
 ## 2026-12-14 — Timed parking
 
 `hub park 2h` and `hub park --until 03:00` set a session cutoff. Each resumed wait uses the time left
