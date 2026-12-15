@@ -1,5 +1,12 @@
 # History
 
+## 2026-12-15 — CI and Unix release archives
+
+GitHub Actions runs the existing lint and race checks, cross-compiles four Unix binaries and tests
+installation in an offline container. A stable version tag gives a separate job permission to publish
+the tested archives and SHA-256 checksums. The README covers installation on the target machine
+from GitHub Releases or a versioned Go module.
+
 ## 2026-12-15 — Standalone installation
 
 `hub init` copies the three public configuration files embedded in the binary into a new or empty
