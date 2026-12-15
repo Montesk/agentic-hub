@@ -309,9 +309,12 @@ func (t *configSuite) TestCheckDiskLooksAtEveryFolder() {
 
 func (t *configSuite) TestFindHomeLooksInTheFolderAndAboveIt() {
 	t.write(BaseFile, baseJSON)
+	t.False(IsHome(t.home), "config.json alone could belong to another application")
 	t.write(SchemaFile, `{}`)
+	t.True(IsHome(t.home))
 	deep := filepath.Join(t.home, "build", "go")
 	t.Require().NoError(os.MkdirAll(deep, 0o750))
+	t.False(IsHome(deep), "only FindHome looks in parents")
 
 	home, ok := FindHome(deep)
 	t.True(ok)

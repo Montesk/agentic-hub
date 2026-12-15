@@ -9,10 +9,10 @@ The hub is a folder on the local machine: `{{HUB_HOME}}`. It knows where the pro
 has a parking where sessions wait for news. Its tool is one binary; below `hub` stands for:
 
 ```
-"{{HUB_BIN}}"
+"{{HUB_BIN}}" --home "{{HUB_HOME}}"
 ```
 
-In PowerShell, invoke the quoted path with `&`, for example `& "{{HUB_BIN}}" parking`.
+In PowerShell, invoke the quoted path with `&`, for example `& "{{HUB_BIN}}" --home "{{HUB_HOME}}" parking`.
 
 The tool knows who you are. Your project is the folder you run it in, and your session gets an id from the
 session id of your agent tool. Together they are your name at the hub, `<project>.<id>`: `chat open`, `chat say`

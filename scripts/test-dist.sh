@@ -1,0 +1,40 @@
+#!/bin/sh
+# Run in an isolated container with only the release assets mounted.
+set -eu
+cd /dist
+sha256sum -c checksums.txt
+case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64) arch=arm64 ;;
+    *) exit 1 ;;
+esac
+
+HOME=$(mktemp -d)
+export HOME
+export PATH="$HOME/.local/bin:$PATH"
+cd "$HOME"
+tar -xzf "/dist/hub_linux_$arch.tar.gz"
+mkdir -p .local/bin orbit
+install -m 755 hub .local/bin/hub
+hub version | grep -F "hub $1 ($2)"
+hub init
+cat > .agentic-hub/config.agentic-hub.dev.json <<EOF
+{
+  "schemaVersion": 1,
+  "projects": { "orbit": { "path": "$HOME/orbit", "description": "A browser game." } }
+}
+EOF
+
+cd orbit
+hub check
+test "$(hub where orbit)" = "$PWD"
+hub skill install --user --agent all
+for dir in .agents .claude; do
+    grep -F "\"$HOME/.local/bin/hub\" --home \"$HOME/.agentic-hub\"" "$HOME/$dir/skills/agentic-hub/SKILL.md"
+done
+
+hub chat open --id dev --topic release-check -m "Review the release." > "$HOME/opened"
+chat=$(awk '/^opened: / {print $2}' "$HOME/opened")
+hub park --id reviewer --wait 0s | grep -F "news: $chat (message 1)"
+hub ack "$chat" 1 --id reviewer
+hub park --id reviewer --wait 0s | grep -F "no news"

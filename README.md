@@ -18,8 +18,102 @@ Each project keeps its own build instructions and rules. The hub needs no tracke
 
 ## Quick start
 
+### Install on macOS or Linux
+
+Download a binary from [GitHub Releases](https://github.com/Montesk/agentic-hub/releases) on the
+machine where your agents run. The commands below install `v0.1.0`. They select Apple
+Silicon or Intel on macOS and ARM64 or x86-64 on Linux, check the archive and install `hub` in
+`~/.local/bin`. You need no checkout, Go toolchain, Docker or administrator access.
+
+```sh
+(
+  set -eu
+  version=v0.1.0
+  base="https://github.com/Montesk/agentic-hub/releases/download/$version"
+  case "$(uname -s)" in
+    Darwin) os=darwin ;;
+    Linux)  os=linux ;;
+    *) echo "Unsupported operating system" >&2; exit 1 ;;
+  esac
+  case "$(uname -m)" in
+    arm64|aarch64) arch=arm64 ;;
+    x86_64)        arch=amd64 ;;
+    *) echo "Unsupported architecture" >&2; exit 1 ;;
+  esac
+  archive="hub_${os}_$arch.tar.gz"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cd "$tmp"
+  curl -fsSLO "$base/$archive"
+  curl -fsSLO "$base/checksums.txt"
+  grep -F "$archive" checksums.txt > selected.sha256
+  if command -v sha256sum >/dev/null; then
+    sha256sum -c selected.sha256
+  else
+    shasum -a 256 -c selected.sha256
+  fi
+  tar -xzf "$archive" hub
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 hub "$HOME/.local/bin/hub"
+)
+```
+
+Alternatively, with Go 1.27 installed, build the same tagged version directly on the target machine.
+
+```sh
+GOBIN="$HOME/.local/bin" go install github.com/Montesk/agentic-hub/cmd/hub@v0.1.0
+```
+
+For either method, add the `export` line to your shell startup file (for example, `~/.zshrc` on macOS).
+Run both lines now and check that the output shows the expected version and platform.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+hub version
+```
+
+To upgrade, repeat the install with the new version and reinstall the skill. Keep your hub directory.
+
+### Set up an installed binary
+
+If you already have a hub, set `HUB_HOME` to its folder to keep your configuration, chats and parking
+journals. Skip to `hub check` below.
+
+On a new machine, run this once to create `~/.agentic-hub` with the base configuration, the schema
+and an example. To use a different new or empty directory, set `HUB_HOME` first.
+
+```sh
+hub init
+```
+
+Create `config.agentic-hub.dev.json` in your hub directory (by default `~/.agentic-hub`).
+Replace the path below with the absolute path of a project on this machine.
+
+```json
+{
+  "$schema": "./config.schema.json",
+  "schemaVersion": 1,
+  "projects": {
+    "orbit": { "path": "/Users/me/projects/orbit", "description": "A browser game." }
+  }
+}
+```
+
+Check the paths and install the skill for Codex and Claude Code, or select just `codex` or `claude`.
+
+```sh
+hub check
+hub where orbit
+hub skill install --user --agent all
+```
+
+The installed skill records the absolute binary path and passes `--home` on every command.
+Agents can use it from the project directory without a copy of the hub source.
+
+### Build from a checkout
+
 Install Go 1.27, GNU Make and Git. On Windows, Make uses the shell from Git for Windows.
-You only need Docker to run the linter and race tests.
+Docker runs the linter, race tests and standalone installation test.
 
 1. `make build` builds `build/go/hub` (on Windows `hub.exe`).
 2. Copy `config.example.json` to `config.agentic-hub.dev.json`. Set `root` and the paths to your projects.
@@ -29,8 +123,8 @@ You only need Docker to run the linter and race tests.
 
 ### Try a review with two sessions
 
-Use a configured project ID in place of `orbit`. Run these commands from the hub folder with the built
-`hub` executable on your path. In the first terminal, wait for a review request.
+Use a configured project ID in place of `orbit`. With `hub` on your path, wait for a review request
+in the first terminal.
 
 ```sh
 hub park --project orbit --id reviewer --wait 10m
@@ -53,7 +147,7 @@ hub unpark --project orbit --id reviewer
 ```
 
 In the second terminal, pass the same chat ID to `hub chat read` to see the reply. A session expecting more messages
-can run `hub park` again. To stop all waiting sessions, use `make unpark`.
+can run `hub park` again. To stop all waiting sessions, use `hub unpark --all`.
 
 ## Configuration
 
@@ -89,8 +183,9 @@ A project holds only what it cannot say about itself. Stack, rules and commands 
 A project without rules of its own follows the rules of the hub. `defaultRulesPriority` in `config.json` sets the
 default for every project.
 
-The tool finds the hub by `--home`, then `HUB_HOME`, then the folder it runs in, then the folder of its binary. So
-the binary built inside the hub works from the folder of any project.
+The tool checks `--home`, `HUB_HOME`, the working directory and its parents, the binary directory
+and its parents, then `~/.agentic-hub`, in that order. Only `hub init` creates a hub. It uses
+`--home`, `HUB_HOME` or `~/.agentic-hub` and skips directory discovery.
 
 ## Features
 
@@ -108,7 +203,7 @@ acknowledgment, the next wait reports the messages again. Check the chat before 
 session first encounters a chat, it looks back one day by default. A wait ends when the session has news,
 the timeout expires or another session requests a stop. Each new wait may cost an agent turn.
 
-When upgrading, rerun `make skill-install AGENT=all` for both tools or select the one you use. Sessions
+When upgrading, rerun `hub skill install --user --agent all` for both tools or select the one you use. Sessions
 running an older skill will keep seeing the same notifications until they acknowledge them.
 
 | Command | When the wait ends |
@@ -145,6 +240,18 @@ project folder as the base. The installer adds each skill folder to the clone's 
 writing the copies. For a linked worktree use `--user`. For another tool, `hub skill install --dir <folder>`
 writes directly into a skills folder of your choice.
 
+## CI and releases
+
+GitHub Actions runs `make check` and `make test-dist` on branch pushes, pull requests and stable
+version tags. Download the `hub-binaries` workflow artifact to try the archives before a release.
+The installation test runs the Linux binary in an offline Alpine container with only the release
+directory mounted. It checks configuration, both agent skills, message delivery and acknowledgment.
+
+After release approval, push a tag such as `v0.1.0` on the reviewed commit. Only a tag matching
+`vMAJOR.MINOR.PATCH` triggers publication. The release job verifies the checksums and publishes
+`hub_{darwin,linux}_{amd64,arm64}.tar.gz` and `checksums.txt` to GitHub Releases. Each archive
+contains `hub` and `LICENSE`. Run `make test-dist VERSION=v0.1.0` to preview a release locally.
+
 ## Make commands
 
 `make` runs its recipes in the bash of Git on Windows, so the commands work from PowerShell, cmd, the IDE terminal
@@ -160,6 +267,8 @@ and Git Bash. Set `GO=` to override the Go executable.
 | `make test` | `go test -race ./...` in the same image |
 | `make test-host` | `go test ./...` locally without Docker or `-race` |
 | `make build` | `build/go/hub`, with the version and the commit in it |
+| `make dist` | Cross-compile macOS and Linux binaries for AMD64 and ARM64 and write archives and SHA-256 checksums to `build/dist/` |
+| `make test-dist` | Run `make dist` and test the Linux archive in a clean Docker container |
 | `make doctor` | `hub check`: the configuration and the folder of each project |
 | `make projects` | the projects the hub knows |
 | `make chats [FOR=<project>]` | the chats, the newest message first |

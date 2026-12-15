@@ -22,8 +22,9 @@ GO_DOCKER  := docker run --rm -v "$(CURDIR):/src" -v agentic-hub-gomod:/go/pkg/m
 VERSION := $(shell git describe --tags --always --dirty)
 COMMIT  := $(shell git rev-parse HEAD)
 LDFLAGS := -s -w -X $(PKG)/internal/version.Version=$(VERSION) -X $(PKG)/internal/version.Commit=$(COMMIT)
+BUILD := "$(GO)" build -trimpath -ldflags "$(LDFLAGS)"
 
-.PHONY: help check tidy gen lint lint-fix test test-host build doctor projects chats parking unpark secrets skill skill-install
+.PHONY: help check tidy gen lint lint-fix test test-host build dist test-dist doctor projects chats parking unpark secrets skill skill-install
 
 help:
 	$(info --- the iteration: between two features, and before every commit and push)
@@ -36,6 +37,8 @@ help:
 	$(info make test-host                   - go test ./... locally without Docker or -race)
 	$(info --- the tool)
 	$(info make build                       - $(HUB), with the version and the commit in it)
+	$(info make dist                        - macOS and Linux archives and SHA-256 checksums in build/dist)
+	$(info make test-dist                   - build the archives and test a standalone Linux install in Docker)
 	$(info make doctor                      - hub check: the configuration, and the folder of each project)
 	$(info make projects                    - the projects the hub knows)
 	$(info make chats [FOR=project]         - the chats, the newest message first)
@@ -58,7 +61,7 @@ gen:
 	"$(GO)" generate ./...
 
 # Git Bash would rewrite /src into a Windows path on its way to docker.exe.
-lint lint-fix test: export MSYS_NO_PATHCONV := 1
+lint lint-fix test test-dist: export MSYS_NO_PATHCONV := 1
 
 lint:
 	$(GO_DOCKER) "cd /src && golangci-lint run ./..."
@@ -75,8 +78,26 @@ test-host:
 # --- the tool
 
 build:
-	"$(GO)" build -trimpath -ldflags "$(LDFLAGS)" -o $(HUB) ./cmd/hub
+	$(BUILD) -o $(HUB) ./cmd/hub
 	@echo built $(HUB) $(VERSION)
+
+# Stable asset names let the release URL select the version.
+dist:
+	@set -eu; \
+	mkdir -p build/dist; \
+	for os in darwin linux; do \
+		for arch in amd64 arm64; do \
+			name="hub_$${os}_$$arch"; \
+			echo "building $$name $(VERSION)"; \
+			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(BUILD) -o "build/$$name/hub" ./cmd/hub; \
+			tar -czf "build/dist/$$name.tar.gz" LICENSE -C "build/$$name" hub; \
+		done; \
+	done
+	cd build/dist && $(if $(shell command -v sha256sum),sha256sum,shasum -a 256) hub_*.tar.gz > checksums.txt
+
+test-dist: dist
+	docker run --rm -i --network=none --user 65534:65534 -v "$(CURDIR)/build/dist:/dist:ro" \
+		alpine:3.24 sh -eu -s -- "$(VERSION)" "$(COMMIT)" < scripts/test-dist.sh
 
 doctor: build
 	$(HUB) check
