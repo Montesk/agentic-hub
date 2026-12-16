@@ -38,8 +38,37 @@ for dir in .agents .claude; do
     if grep -i powershell "$HOME/$dir/skills/agentic-hub/SKILL.md"; then exit 1; fi
 done
 
+# Two independent processes request the same identity. Both must receive news.
+hub park --id shared --session Reviewer --every 100ms --wait 20s > "$HOME/first" &
+first=$!
+for i in $(seq 1 100); do
+    if grep -q '^parked: orbit.shared,' "$HOME/first"; then break; fi
+    sleep 0.1
+done
+grep -F 'parked: orbit.shared,' "$HOME/first"
+hub park --id shared --session Reviewer --every 100ms --wait 20s > "$HOME/second" &
+second=$!
+for i in $(seq 1 100); do
+    if grep -q '^parked: ' "$HOME/second"; then break; fi
+    sleep 0.1
+done
+test "$(hub parking | grep -c 'Reviewer .*parked')" = 2
+grep -F 'already has an active wait' "$HOME/second"
+assigned=$(awk '/^parked: / {sub(/,$/, "", $2); print $2}' "$HOME/second")
+test -n "$assigned"
+test "$assigned" != orbit.shared
 hub chat open --id dev --topic release-check -m "Review the release." > "$HOME/opened"
 chat=$(awk '/^opened: / {print $2}' "$HOME/opened")
+wait "$first"
+wait "$second"
+for reader in first second; do
+    grep -F "news: $chat (message 1)" "$HOME/$reader"
+done
+hub ack "$chat" 1 --id shared
+hub park --id shared --wait 0s | grep -F 'no news'
+hub park --id "$assigned" --wait 0s | grep -F "news: $chat (message 1)"
+hub ack "$chat" 1 --id "$assigned"
+hub park --id "$assigned" --wait 0s | grep -F 'no news'
 hub park --id reviewer --wait 0s | grep -F "news: $chat (message 1)"
 hub unpark --all | grep -F 'finishing work'
 hub parking | grep -F finishing

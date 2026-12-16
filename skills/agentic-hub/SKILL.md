@@ -12,11 +12,19 @@ In the examples below, replace `hub` with this {{SHELL}} command.
 {{CALL}}"{{HUB_BIN}}" --home "{{HUB_HOME}}"
 ```
 
-The tool knows who you are. Your project is the folder you run it in, and your session gets an id from the
-session id of your agent tool. Together they are your name at the hub, `<project>.<id>`: `chat open`, `chat say`
-and `park` print it. In a worktree or another folder, name the project: `--project <id>`. If the tool says that
-`--id` is missing, pick a short id such as `dev-1` and pass `--id dev-1` to every command of this session. Each
-command explains itself with `--help`.
+## Let the hub assign your session
+
+When asked to park, start one wait. The hub infers the project from the folder.
+Use `--project <project>` elsewhere. For a new session, omit `--id`. The hub assigns
+an ID if needed, including when another wait already uses the requested ID.
+
+Remember the full `<project>.<id>` from the `parked:` line, even if it differs from
+what you requested. Reuse the printed `--id` on `chat open`, `chat say`, `park`, `ack`
+and your own `unpark`. If you need an ID before your first wait, run `hub park --wait 0s`
+and handle any news it reports. Never start a second wait to check the first.
+
+Use a short, recognizable `--session` display name and a useful `--note` so the user
+can tell sessions apart. Handle the ID yourself. Do not ask the user to choose one.
 
 ## The rules
 
@@ -80,8 +88,7 @@ first. To ask for a secret, open a chat and say what it is for; do not ask for t
 
 ## Park
 
-When asked to park or when waiting for a reply, run one wait per session. Put the topic and what you need in
-the note so the user can see it in `hub parking`. Add `--session "<name>"` if your tool gives the session a name.
+Put the topic and what you need in the note so the user can see it in `hub parking`.
 
 ```
 hub park --note "Waiting for a review in <chat>" --wait 110m

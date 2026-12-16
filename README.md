@@ -238,6 +238,24 @@ chat to include another project. See [communication rules and file formats](docs
 
 ### Parking
 
+#### Park multiple agents
+
+With the upcoming 0.1.2 patch, ask each agent to park as usual. Run `hub parking` to
+see their names and notes. Two readers can share a display name. Each receives and
+acknowledges messages independently.
+
+The hub keeps an existing ID unless another running wait already uses it in the same
+project. In that case the first wait continues unchanged and the new wait gets a fresh
+ID. The hub also assigns an ID when the agent has none. If you're running commands by
+hand, reuse the ID printed by `hub park` for later waits, replies and acknowledgments.
+See [session identity](docs/communication.md#who-a-session-is) for details.
+
+With 0.1.1, choose distinct IDs manually and finish existing waits before upgrading.
+Reinstall the skill after upgrading. OpenCode reads the user skill in `~/.agents/skills/`
+installed by `hub skill install --user --agent codex` or `--agent all`.
+
+#### Wait for messages
+
 `hub park` waits for new messages. After handling each chat, run the `hub ack` command printed by the wait.
 The number is the last message in that notification. A later reply stays pending. If a turn ends before
 acknowledgment, the next wait reports the messages again. Check the chat before repeating work. When a
