@@ -2,8 +2,8 @@
 
 ## Next
 
-Select two or three features for 0.2.0 from the [backlog](docs/backlog/tasks.md).
-See the [release plan](docs/backlog/releases.md).
+First, fix OpenCode session ID collisions in 0.1.2. Then select two or three features for
+0.2.0 from the [backlog](docs/backlog/tasks.md). See the [release plan](docs/backlog/releases.md).
 
 Measure the cost of waiting as chat histories and the number of active sessions grow.
 

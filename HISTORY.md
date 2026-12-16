@@ -1,5 +1,11 @@
 # History
 
+## 2026-12-16 — Session identity follow-up
+
+The next patch, 0.1.2, takes priority over 0.2.0. Two OpenCode sessions using the same full
+ID share a journal. The investigation covers identity detection, the fallback instructions
+in the skill and how to report a second active wait.
+
 ## 2026-12-16 — Graceful stops and cancellation
 
 A delivered request may still need a reply. A graceful stop keeps those sessions visible as

@@ -2,6 +2,12 @@
 
 The [backlog](tasks.md) tracks open requests. The [history](../../HISTORY.md) records what changed.
 
+## 0.1.2 · Next patch
+
+Resolve [OpenCode session ID collisions](tasks.md#fixes) before starting the 0.2.0 feature
+release. Two agents working in the same project must be able to wait and acknowledge
+messages independently.
+
 ## 0.2.0 · Features
 
 Prioritize the [feature requests](tasks.md#feature-requests) and select two or three after
