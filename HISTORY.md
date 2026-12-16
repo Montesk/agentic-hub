@@ -1,5 +1,13 @@
 # History
 
+## 2026-12-16 — Graceful stops and cancellation
+
+A delivered request may still need a reply. A graceful stop keeps those sessions visible as
+`finishing` until their outstanding deliveries are acknowledged or the session leaves.
+`--force` records cancellation and closes active parking immediately. The journal keeps the
+stop request independent of message acknowledgment so unfinished work can be recovered.
+A full session ID now supplies the project, with explicit conflicts rejected before any write.
+
 ## 2026-12-16 — Platform-specific skills
 
 The skill renderer uses the binary's target operating system to choose the shell example.

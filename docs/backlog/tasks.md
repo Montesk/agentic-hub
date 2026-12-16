@@ -7,14 +7,10 @@ below are proposals unless the text describes current behavior.
 
 - [x] **Match the installed skill to the platform.** On macOS and Linux the generated
   skill now shows a Unix shell command. On Windows it shows a PowerShell command.
-- [ ] **Make it clear when all sessions have stopped waiting.** After `hub unpark --all`,
-  a session that already received news can remain listed as `called`. It checks the stop
-  request the next time it parks. The active list should reflect that it has stopped waiting.
-  If the hub must keep such a session active, provide `hub unpark --all --force`.
-
-  The current workaround is to end the session with `hub unpark --project orbit --id abc123`.
-  The `--id` flag should accept both `abc123` and the full name shown by `hub parking`,
-  `orbit.abc123`. The positional form `hub unpark orbit.abc123` already requests a stop.
+- [x] **Make stop requests visible.** A graceful stop distinguishes sessions finishing
+  work from those that have stopped waiting. `hub unpark --all --force` closes hub sessions
+  immediately and signals cancellation. `--id` accepts both `abc123` and `orbit.abc123`.
+  See [stop waiting](../../README.md#stop-waiting).
 
 ## Release preparation
 

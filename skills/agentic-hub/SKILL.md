@@ -127,5 +127,16 @@ hub unpark
 
 Your waiting `hub park` ends within a few seconds and says `unparked`. Do not park again until you are told to.
 
+During a long task, check your own row in `hub parking --all` at natural breaks and before
+posting the result. Match the full session ID. Only act on a stop for your own session.
+
+- On `finishing`, finish the current request, deliver the reply and acknowledge the messages
+  you handled. Run `hub unpark --id <project>.<id>` and stop waiting.
+- On `forced` or a forced stop notice, no reply is expected. Stop the requested work at a safe
+  point, preserve unfinished work and leave unhandled messages unacknowledged. Confirm with
+  `hub unpark --id <project>.<id>` unless the wait already returned `unparked`. End the hub session.
+- On `stopping`, let an active wait return. If no wait is running, confirm with `hub unpark`.
+
 To end the waiting of other sessions, when the user asks you to: `hub unpark <session>` (as `hub parking`
 shows it), `hub unpark <project>` for every session of a project, or `hub unpark --all`.
+Use `--force` only when the user wants to cancel outstanding work.

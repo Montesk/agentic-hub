@@ -18,6 +18,8 @@ import (
 // defaultWait fits under the 30 minutes an agent's shell tool gives a background command by default.
 const defaultWait = 25 * time.Minute
 
+const forcedNotice = "Forced stop. No reply is expected. Stop work safely and end this hub session."
+
 // A duration starts a new window. A wall-clock cutoff belongs to today in the command's time zone.
 // With neither option the next wait resumes the session's previous cutoff.
 func parkDeadline(lot parking.Lot, reader party.Party, now time.Time, args []string, until string) (time.Time, error) {
@@ -145,6 +147,11 @@ after handling news. Use --wait to cap an individual command. Stop after 'deadli
 			if end.Unparked {
 				fmt.Fprintf(out, "unparked: you were asked at %s to stop waiting%s\n",
 					end.Asked.In(d.Now().Location()).Format(timeForm), because(end.Reason))
+
+				if end.Forced {
+					fmt.Fprintln(out, forcedNotice)
+				}
+
 				fmt.Fprintln(out, "Do not park again until you are told to.")
 
 				return nil
@@ -169,6 +176,7 @@ after handling news. Use --wait to cap an individual command. Stop after 'deadli
 
 			fmt.Fprintln(out, "read:   hub chat read <chat>")
 			fmt.Fprintln(out, `answer: hub chat say <chat> -m "..."`)
+			fmt.Fprintln(out, "Check your row in hub parking --all before replying. On forced, stop safely and run hub unpark.")
 			fmt.Fprintln(out, "If still waiting, park again. When done, run hub unpark.")
 
 			return nil
@@ -211,11 +219,27 @@ func newAckCommand(d Deps, opts *options) *cobra.Command {
 				return err
 			}
 
-			if err := parkingLot(d, cfg).Ack(reader, args[0], last); err != nil {
+			lot := parkingLot(d, cfg)
+			if err := lot.Ack(reader, args[0], last); err != nil {
 				return err
 			}
 
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s acknowledged %s through message %d\n", reader, args[0], last)
+			out := cmd.OutOrStdout()
+			if _, err := fmt.Fprintf(out, "%s acknowledged %s through message %d\n", reader, args[0], last); err != nil {
+				return err
+			}
+
+			stop, err := lot.Asked(reader)
+			if err != nil || stop == nil {
+				return err
+			}
+
+			notice := "Finish outstanding replies."
+			if stop.Force {
+				notice = forcedNotice
+			}
+
+			_, err = fmt.Fprintf(out, "Stop requested%s. %s Run hub unpark --id %s.\n", because(stop.Reason), notice, reader)
 
 			return err
 		},
@@ -248,6 +272,7 @@ func newUnparkCommand(d Deps, opts *options) *cobra.Command {
 	var (
 		who    whoFlags
 		all    bool
+		force  bool
 		reason string
 	)
 
@@ -257,13 +282,16 @@ func newUnparkCommand(d Deps, opts *options) *cobra.Command {
 		Long: `A parked session costs a turn of its agent every time its wait ends. unpark ends the waiting.
 
   hub unpark                  your own session
+  hub unpark --id orbit.dev   your own session, with a full ID from any folder
   hub unpark orbit.k3f9q2     one session, as hub parking shows it
   hub unpark orbit            every session of a project
   hub unpark --all            every session
+  hub unpark --all --force    close all hub sessions and signal cancellation
 
-A session that waits leaves within a few seconds, and its hub park says that it was unparked. A session that
-works on news is told when it parks next: that park ends at once. Either way its agent does not park again
-until it is told to.`,
+A waiting session confirms within a few seconds. Sessions with outstanding notifications
+stay visible as 'finishing' while they reply. Use 'hub parking --all' to see pending stops.
+With --force agents see a cancellation notice on their next check. This preserves unread
+messages and cannot kill an agent's running process.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := opts.load(d)
 			if err != nil {
@@ -272,6 +300,14 @@ until it is told to.`,
 
 			if all && len(args) > 0 {
 				return errors.New("name sessions or projects, or say --all, not both")
+			}
+
+			if (all || len(args) > 0) && (who.id != "" || who.project != "") {
+				return errors.New("use --id and --project for your own session, or name targets or use --all")
+			}
+
+			if force && !all && len(args) == 0 {
+				return errors.New("--force requires --all or a session or project name")
 			}
 
 			lot := parkingLot(d, cfg)
@@ -304,7 +340,7 @@ until it is told to.`,
 			}
 
 			for _, spot := range targets {
-				if err := unparkOther(out, lot, spot, reason); err != nil {
+				if err := unparkOther(out, lot, spot, reason, force); err != nil {
 					return err
 				}
 			}
@@ -314,6 +350,7 @@ until it is told to.`,
 	}
 	who.add(cmd)
 	cmd.Flags().BoolVar(&all, "all", false, "every session that waits or works on news")
+	cmd.Flags().BoolVar(&force, "force", false, "close hub sessions immediately and tell agents to stop safely on their next check")
 	cmd.Flags().StringVar(&reason, "reason", "", "why, in a few words: the sessions are told")
 
 	return cmd
@@ -371,32 +408,52 @@ func unparkTargets(cfg *config.Loaded, spots []parking.Spot, args []string) ([]p
 
 // A session with a timed window can also be between two short waits.
 func waits(spot parking.Spot) bool {
+	if spot.Stop != nil {
+		return spot.Finishing()
+	}
+
 	return spot.State == parking.Parked || spot.State == parking.Called ||
 		(spot.State == parking.Left && !spot.Until.IsZero())
 }
 
 // unparkOther asks another session to stop waiting, and says what will happen.
-func unparkOther(out io.Writer, lot parking.Lot, spot parking.Spot, reason string) error {
+func unparkOther(out io.Writer, lot parking.Lot, spot parking.Spot, reason string, force bool) error {
+	if spot.Stop != nil && !spot.Finishing() {
+		_, err := fmt.Fprintf(out, "%s: stop already requested\n", spot)
+
+		return err
+	}
+
 	if !waits(spot) {
 		_, err := fmt.Fprintf(out, "%s: is not parked\n", spot)
 
 		return err
 	}
 
-	if err := lot.Unpark(spot.Party, reason); err != nil {
-		return err
+	if spot.Stop == nil || force {
+		if spot.Stop != nil && reason == "" {
+			reason = spot.Stop.Reason
+		}
+
+		if err := lot.Unpark(spot.Party, reason, force); err != nil {
+			return err
+		}
 	}
 
-	then := "it waits: its wait ends within a few seconds"
+	then := "the current wait ends within a few seconds"
 
-	switch spot.State {
-	case parking.Called:
-		then = "it works on news: its next park ends at once"
-	case parking.Left:
-		then = "between waits: its next park ends at once"
+	switch {
+	case spot.State == parking.Called && len(spot.News) > 0 && !force:
+		then = "finishing work on unacknowledged messages. Replies may still arrive. Use --force to remove it now"
+	case force:
+		then = "hub session closed. The agent will see the cancellation on its next check"
+	case spot.State == parking.Called:
+		then = "no outstanding notifications. Its next park ends immediately"
+	case spot.State == parking.Left:
+		then = "between waits, its next park ends immediately"
 	}
 
-	_, err := fmt.Fprintf(out, "%s: asked to stop waiting; %s\n", spot, then)
+	_, err := fmt.Fprintf(out, "%s: stop requested, %s\n", spot, then)
 
 	return err
 }
@@ -414,12 +471,14 @@ func unparkSelf(out io.Writer, lot parking.Lot, spots []parking.Spot, self party
 
 	switch {
 	case own.State == parking.Parked:
-		if err := lot.Unpark(self, reason); err != nil {
-			return err
+		if own.Stop == nil {
+			if err := lot.Unpark(self, reason, false); err != nil {
+				return err
+			}
 		}
 
 		fmt.Fprintf(out, "%s: unparked; your hub park ends within a few seconds\n", self)
-	case waits(own):
+	case own.Stop != nil || waits(own):
 		if err := lot.Leave(self, parking.ReasonUnparked); err != nil {
 			return err
 		}
@@ -443,7 +502,7 @@ func newParkingCommand(d Deps, opts *options) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "parking",
-		Short: "list the sessions at the hub: parked (waiting) and called (working on news)",
+		Short: "list waiting sessions, sessions working on news and sessions finishing after a stop request",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := opts.load(d)
@@ -469,12 +528,21 @@ func newParkingCommand(d Deps, opts *options) *cobra.Command {
 					continue
 				}
 
-				if !all && spot.State != parking.Parked && spot.State != parking.Called {
+				state, since := string(spot.State), spot.Since
+				switch {
+				case spot.Finishing():
+					state, since = "finishing", spot.Stop.At
+				case !all && (spot.Stop != nil || (spot.State != parking.Parked && spot.State != parking.Called)):
 					continue
+				case spot.Stop != nil && spot.Stop.Force:
+					state, since = "forced", spot.Stop.At
+					spot.Note = strings.TrimSpace(forcedNotice + " " + spot.Stop.Reason)
+				case spot.Stop != nil:
+					state, since = "stopping", spot.Stop.At
 				}
 
 				rows = append(rows, []string{
-					spot.String(), spot.Session, spot.Agent, string(spot.State), spot.Since.Format(timeForm), spot.Note,
+					spot.String(), spot.Session, spot.Agent, state, since.In(d.Now().Location()).Format(timeForm), spot.Note,
 				})
 			}
 
@@ -489,7 +557,7 @@ func newParkingCommand(d Deps, opts *options) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&project, "project", "", "only the sessions of this project")
-	cmd.Flags().BoolVar(&all, "all", false, "also the sessions that left, and the lost ones (silent for too long)")
+	cmd.Flags().BoolVar(&all, "all", false, "also show stopping, forced, left and lost sessions")
 
 	return cmd
 }

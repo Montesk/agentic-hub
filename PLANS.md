@@ -2,8 +2,8 @@
 
 ## Next
 
-Review the [release plan](docs/backlog/releases.md) and [backlog](docs/backlog/tasks.md)
-for the 0.1.1 fixes and 0.2.0 feature selection.
+Select two or three features for 0.2.0 from the [backlog](docs/backlog/tasks.md).
+See the [release plan](docs/backlog/releases.md).
 
 Measure the cost of waiting as chat histories and the number of active sessions grow.
 
@@ -24,6 +24,7 @@ Measure the cost of waiting as chat histories and the number of active sessions 
 - Windows archives and installation checks in PowerShell and Git Bash (2026-12-16)
 - Explicit arguments for Make shortcuts (2026-12-16)
 - Platform-specific shell commands in the installed skill (2026-12-16)
+- Graceful stops, forced cancellation and full session IDs (2026-12-16)
 
 ## Future work
 

@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -100,6 +101,7 @@ type Event struct {
 	Ticket  *Ticket   `json:"ticket,omitempty"`
 	News    []News    `json:"news,omitempty"`
 	Pending bool      `json:"pending,omitempty"`
+	Force   bool      `json:"force,omitempty"` // stop tracking work immediately, without acknowledging news
 	Reason  string    `json:"reason,omitempty"`
 }
 
@@ -109,7 +111,13 @@ type Spot struct {
 	State State
 	Since time.Time // when the state began
 	Alive time.Time // its last sign of life
-	News  []News    // for Called: what it was handed
+	News  []News    // for Called: deliveries still awaiting acknowledgment
+	Stop  *Event    // unanswered stop request, independent of the session's last activity
+}
+
+// Finishing keeps outstanding deliveries visible during a graceful stop.
+func (s Spot) Finishing() bool {
+	return s.State == Called && len(s.News) > 0 && s.Stop != nil && !s.Stop.Force
 }
 
 // Lot is the parking: a folder. Now is the clock (nil: the real one); Stale and Busy zero mean the defaults.
@@ -185,7 +193,7 @@ func (l Lot) Leave(p party.Party, reason string) error {
 
 // Unpark asks the session to stop waiting: the request goes into its journal, where its waiter finds it. It is
 // not a sign of life of the session, so the time of the journal stays what it was.
-func (l Lot) Unpark(p party.Party, reason string) error {
+func (l Lot) Unpark(p party.Party, reason string, force bool) error {
 	if err := p.Check(); err != nil {
 		return err
 	}
@@ -201,7 +209,7 @@ func (l Lot) Unpark(p party.Party, reason string) error {
 		return err
 	}
 
-	if err := l.add(p, Event{Event: EventUnpark, Reason: strings.TrimSpace(reason)}); err != nil {
+	if err := l.add(p, Event{Event: EventUnpark, Reason: strings.TrimSpace(reason), Force: force}); err != nil {
 		return err
 	}
 
@@ -221,18 +229,24 @@ func (l Lot) Asked(p party.Party) (*Event, error) {
 		return nil, err
 	}
 
-	var asked *Event
+	return pendingStop(events), nil
+}
 
-	for i, e := range events {
+// A stop request survives a concurrent delivery, message acknowledgment or unrelated timeout.
+// Use the same journal order for listings and waits, even when timestamps coincide.
+func pendingStop(events []Event) *Event {
+	for i := len(events) - 1; i >= 0; i-- {
+		e := events[i]
+
 		switch {
 		case e.Event == EventUnpark:
-			asked = &events[i]
+			return &e
 		case e.Event == EventLeft && e.Reason == ReasonUnparked:
-			asked = nil
+			return nil
 		}
 	}
 
-	return asked, nil
+	return nil
 }
 
 // Deadline returns the cutoff to resume after news or a shorter command timeout.
@@ -363,7 +377,18 @@ func (l Lot) spot(path string) (Spot, bool) {
 
 			s.State, s.News = Parked, nil
 		case EventCalled:
-			s.State, s.News = Called, e.News
+			s.State, s.News = Called, nil
+			if e.Pending {
+				s.News = e.News
+			}
+		case EventAck:
+			for _, ack := range e.News {
+				s.News = slices.DeleteFunc(s.News, func(n News) bool {
+					return n.Topic == ack.Topic && n.Last <= ack.Last
+				})
+			}
+
+			continue
 		case EventLeft:
 			s.State, s.News = Left, nil
 			if e.Reason == ReasonUnparked || e.Reason == reasonDeadline || !s.Until.After(l.now()) {
@@ -381,6 +406,7 @@ func (l Lot) spot(path string) (Spot, bool) {
 	}
 
 	s.Alive = info.ModTime()
+	s.Stop = pendingStop(events)
 
 	if silent := l.now().Sub(s.Alive); (s.State == Parked && silent > l.stale()) || (s.State == Called && silent > l.busy()) {
 		s.State = Lost
@@ -484,6 +510,7 @@ type Outcome struct {
 	Expired  bool      // the session deadline was reached
 	News     []News    // what was handed to the session
 	Unparked bool      // the session was asked to stop waiting, and left
+	Forced   bool      // the requester cancelled outstanding work
 	Reason   string    // the reason of the one who asked, when one was given
 	Asked    time.Time // when it was asked
 }
@@ -554,6 +581,11 @@ func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) (Outcom
 		}
 
 		if len(news) > 0 {
+			// A stop can arrive while the source is being scanned.
+			if out, asked, err := w.asked(t); asked || err != nil {
+				return out, err
+			}
+
 			return Outcome{News: news}, w.Lot.Called(t.Party, news)
 		}
 
@@ -583,7 +615,7 @@ func (w Waiter) asked(t Ticket) (Outcome, bool, error) {
 		return Outcome{}, false, err
 	}
 
-	return Outcome{Unparked: true, Reason: request.Reason, Asked: request.At}, true, nil
+	return Outcome{Unparked: true, Forced: request.Force, Reason: request.Reason, Asked: request.At}, true, nil
 }
 
 // leave writes the reason into the journal and returns the error that ended the wait.

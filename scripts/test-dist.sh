@@ -41,5 +41,12 @@ done
 hub chat open --id dev --topic release-check -m "Review the release." > "$HOME/opened"
 chat=$(awk '/^opened: / {print $2}' "$HOME/opened")
 hub park --id reviewer --wait 0s | grep -F "news: $chat (message 1)"
+hub unpark --all | grep -F 'finishing work'
+hub parking | grep -F finishing
+hub unpark --all --force | grep -F 'hub session closed'
+hub parking | grep -F 'nobody is parked'
+hub parking --all | grep -F forced
+hub park --id orbit.reviewer --wait 0s | grep -F 'Forced stop'
+hub park --id reviewer --wait 0s | grep -F "news: $chat (message 1)"
 hub ack "$chat" 1 --id reviewer
 hub park --id reviewer --wait 0s | grep -F "no news"

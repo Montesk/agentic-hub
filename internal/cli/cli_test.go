@@ -736,8 +736,9 @@ func (t *cliSuite) TestEverySessionIsAskedToStopWaiting() {
 
 	out := t.ok("park", "--project", "orbit", "--id", "p1") // the writer of the request: nothing is news to it
 
-	t.Contains(said, "orbit.p1: asked to stop waiting; it waits: its wait ends within a few seconds\n")
-	t.Contains(said, "web-deploy.e1: asked to stop waiting; it works on news: its next park ends at once\n")
+	t.Contains(said, "orbit.p1: stop requested, the current wait ends within a few seconds\n")
+	t.Contains(said, "web-deploy.e1: stop requested, finishing work")
+	t.Regexp(`web-deploy\.e1\s+finishing`, t.ok("parking"))
 	t.Contains(out, unparked)
 	t.Equal(1, t.sleeps)
 
@@ -762,14 +763,14 @@ func (t *cliSuite) TestUnparkNamesSessionsAndProjects() {
 
 	out := t.ok("unpark", "web-deploy.e1", "orbit.nobody", "orbit.p1")
 
-	t.Contains(out, "web-deploy.e1: asked to stop waiting; it works on news: its next park ends at once\n")
+	t.Contains(out, "web-deploy.e1: stop requested, finishing work")
 	t.Contains(out, "orbit.nobody: is not parked\n", "a session the parking never saw")
 	t.Contains(out, "orbit.p1: is not parked\n", "a session that wrote and never parked")
 
 	out = t.ok("unpark", "web-deploy")
 
-	t.Contains(out, "web-deploy.e1: asked to stop waiting")
-	t.Contains(out, "web-deploy.e2: asked to stop waiting")
+	t.Contains(out, "web-deploy.e1: stop requested")
+	t.Contains(out, "web-deploy.e2: stop requested")
 	t.NotContains(out, "orbit")
 
 	t.ok("ack", deployChat, "1", "--project", "orbit", "--id", "p2")
@@ -780,6 +781,86 @@ func (t *cliSuite) TestUnparkNamesSessionsAndProjects() {
 	t.Contains(t.fails("unpark", "nobody"), `no project "nobody"`)
 	t.Contains(t.fails("unpark", "orbit.Not An ID"), `id "Not An ID"`)
 	t.Contains(t.fails("unpark", "--all", "orbit"), "not both")
+}
+
+func (t *cliSuite) TestAReplyCanBeDeliveredWhileFinishingAfterEveryoneWasAskedToStop() {
+	t.ask()
+	t.ok("park", "--id", "web-deploy.e1")
+	t.onSleep = func(n int) {
+		if n == 1 {
+			t.Contains(t.ok("unpark", "--all"), "Replies may still arrive")
+			t.NotContains(t.ok("parking"), "orbit.p1")
+			t.Regexp(`orbit\.p1\s+stopping`, t.ok("parking", "--all"))
+			t.Regexp(`web-deploy\.e1\s+finishing`, t.ok("parking"))
+			t.Contains(t.ok("chat", "say", deployChat, "--id", "web-deploy.e1", "-m", "Review complete."), "no session is parked")
+		}
+	}
+	t.Contains(t.ok("park", "--id", "orbit.p1"), "unparked:")
+	t.Contains(t.ok("ack", deployChat, "1", "--id", "web-deploy.e1"), "Run hub unpark --id web-deploy.e1")
+	t.Equal("nobody is parked\n", t.ok("parking"))
+	t.Regexp(`web-deploy\.e1\s+stopping`, t.ok("parking", "--all"))
+	t.ok("unpark", "--id", "web-deploy.e1")
+	t.Regexp(`web-deploy\.e1\s+left`, t.ok("parking", "--all"))
+	t.Contains(t.ok("park", "--id", "orbit.p1", "--wait", "0s"), "news: "+deployChat+" (message 2)")
+}
+
+func (t *cliSuite) TestForceClosesFinishingSessionsAndKeepsTheNotificationForRecovery() {
+	t.ask()
+	t.ok("park", "1h", "--id", "web-deploy.e1")
+	t.ok("unpark", "--all", "--reason", "review cancelled")
+	t.Contains(t.ok("unpark", "--all"), "finishing")
+	t.Contains(t.ok("unpark", "--all", "--force"), "hub session closed")
+	t.Equal("nobody is parked\n", t.ok("parking"))
+	t.Equal("nobody is parked\n", t.ok("unpark", "--all"))
+	t.Regexp(`web-deploy\.e1\s+forced.*No reply is expected`, t.ok("parking", "--all"))
+	out := t.ok("park", "--id", "web-deploy.e1")
+	t.Contains(out, "review cancelled")
+	t.Contains(out, "Forced stop")
+	t.Zero(t.sleeps)
+	t.Regexp(`web-deploy\.e1\s+left`, t.ok("parking", "--all"))
+	out = t.ok("park", "--id", "web-deploy.e1", "--wait", "0s")
+	t.Contains(out, "news: "+deployChat)
+	t.NotContains(out, "session deadline")
+}
+
+func (t *cliSuite) TestFullIDsSelectOneProjectAndConflictsFailBeforeStoppingAnyone() {
+	t.ask()
+	t.ok("park", "--id", "web-deploy.e1")
+	t.ok("park", "--id", "orbit.e1")
+	t.Contains(t.fails("unpark", "--project", "orbit", "--id", "web-deploy.e1"), "conflicts")
+	t.Contains(t.fails("unpark", "--id", "unknown.e1"), "no project")
+	t.Contains(t.fails("unpark", "--id", "orbit.e1.more"), "id")
+	t.Contains(t.fails("unpark", "--all", "--id", "orbit.e1"), "own session")
+	t.Contains(t.fails("unpark", "--force"), "requires")
+	t.Contains(t.ok("unpark", "web-deploy.e1", "--force"), "hub session closed")
+	t.Contains(t.ok("ack", deployChat, "1", "--id", "web-deploy.e1"), "Forced stop")
+	t.Contains(t.ok("unpark", "--project", "web-deploy", "--id", "web-deploy.e1"), "web-deploy.e1: unparked")
+	t.Regexp(`orbit\.e1\s+called`, t.ok("parking"))
+	t.Contains(t.ok("unpark", "--project", "orbit", "--id", "e1"), "orbit.e1: unparked")
+}
+
+func (t *cliSuite) TestAnAcknowledgedSessionDoesNotRemainInActiveParking() {
+	t.ask()
+	t.ok("park", "--id", "web-deploy.e1")
+	t.ok("ack", deployChat, "1", "--id", "web-deploy.e1")
+	t.Contains(t.ok("unpark", "--all"), "no outstanding notifications")
+	t.Equal("nobody is parked\n", t.ok("parking"))
+	t.Contains(t.ok("park", "--id", "web-deploy.e1"), "unparked:")
+}
+
+func (t *cliSuite) TestForceNotifiesAWaitingSessionAndLeavesNewMessagesUnread() {
+	t.onSleep = func(n int) {
+		if n == 1 {
+			t.ok("unpark", "--all", "--force", "--reason", "request cancelled")
+			t.Equal("nobody is parked\n", t.ok("parking"))
+			t.Contains(t.ask(), "no session is parked")
+		}
+	}
+	out := t.ok("park", "--id", "web-deploy.e1")
+	t.Contains(out, "request cancelled")
+	t.Contains(out, "No reply is expected")
+	t.NotContains(out, "news: ")
+	t.Contains(t.ok("park", "--id", "web-deploy.e1", "--wait", "0s"), "news: "+deployChat)
 }
 
 // --- secrets

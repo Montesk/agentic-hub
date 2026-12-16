@@ -257,9 +257,26 @@ running an older skill will keep seeing the same notifications until they acknow
 After news, acknowledge each chat and resume with `hub park`. Repeating `hub park 2h` starts a new
 two-hour window. A deadline ends waiting. It cannot interrupt work already running in an agent.
 
-Use `hub unpark <project>.<id>` to stop one session, `hub unpark <project>` for a project or `hub unpark --all`
-for every session. A waiting session checks for stop requests every few seconds. A busy one checks the next
-time it parks.
+#### Stop waiting
+
+Use `hub unpark orbit.dev` for one session, `hub unpark orbit` for a project or
+`hub unpark --all` for everyone. A waiting session leaves within a few seconds.
+
+| Command | What happens to work in progress |
+|---|---|
+| `hub unpark --all` | Agents can finish and reply. Sessions with unacknowledged deliveries remain visible as `finishing` while active. |
+| `hub unpark --all --force` | Close active hub sessions immediately and tell the agents to stop safely. No further reply is expected. |
+| `hub parking --all` | Show pending stops (`stopping` or `forced`) and sessions that have left, alongside active sessions. |
+
+Use `--reason "review cancelled"` to explain a stop. You can also apply `--force` to a named
+session or project. It signals cancellation through the hub. An agent running another tool
+receives the notice when it checks its parking status, acknowledges a delivery or parks again.
+The hub cannot terminate that process. Both modes preserve unacknowledged messages.
+
+If the requester has already left, a reply stays in the chat. Use `hub chat read <chat>`
+to read it. To keep a requester waiting for the reply, unpark only the responding project
+or session. A session confirming its own departure can use either `hub unpark --id orbit.dev`
+or `hub unpark --project orbit --id dev`.
 
 ### Secrets
 
@@ -310,6 +327,7 @@ options in `ARGS`. Quote the entire assignment when it contains spaces.
 ```sh
 make unpark                              # defaults to --all
 make unpark ARGS=--all
+make unpark "ARGS=--all --force"         # cancel outstanding requests
 make unpark WHO=orbit.dev
 make unpark "ARGS=--project orbit --id dev"
 make parking ARGS=--all
@@ -338,8 +356,8 @@ For a preview without running the command, use `make -n unpark ARGS=--all`.
 | `make doctor` | `hub check`: the configuration and the folder of each project |
 | `make projects` | the projects the hub knows |
 | `make chats [FOR=<project>]` | the chats, the newest message first |
-| `make parking [ALL=1]` | the sessions that wait at the hub; `ALL=1` also the ones that left |
-| `make unpark [WHO=<session or project>]` | every session stops waiting; with `WHO`, one session or the sessions of one project |
+| `make parking [ALL=1]` | List active sessions, including agents finishing work. Use `ALL=1` for all states. |
+| `make unpark [WHO=<session or project>]` | Request a graceful stop for everyone or the named target. Use `ARGS="--all --force"` to cancel. |
 | `make secrets` | the secrets that wait to be taken: names only |
 | `make skill` | print the skill with the paths of the local machine |
 | `make skill-install [AGENT=<name>] [PROJECT=<id>]` | install for `codex`, `claude` (default) or `all`, for this user or one project |
