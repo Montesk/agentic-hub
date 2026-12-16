@@ -25,6 +25,7 @@ Measure the cost of waiting as chat histories and the number of active sessions 
 - Explicit arguments for Make shortcuts (2026-12-16)
 - Platform-specific shell commands in the installed skill (2026-12-16)
 - Graceful stops, forced cancellation and full session IDs (2026-12-16)
+- Force a stop by short or full session ID (0.1.2, 2026-12-16)
 
 ## Future work
 

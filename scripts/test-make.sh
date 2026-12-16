@@ -15,6 +15,7 @@ check() {
 check 'unpark --all' unpark
 check 'unpark --all' unpark ARGS=--all
 check 'unpark --all --force' unpark 'ARGS=--all --force'
+check 'unpark --id orbit.dev --force' unpark 'ARGS=--id orbit.dev --force'
 check 'unpark orbit.dev' unpark WHO=orbit.dev
 check 'unpark --project orbit --id dev' unpark 'ARGS=--project orbit --id dev'
 check 'unpark --all --reason done' unpark 'ARGS=--all --reason done'

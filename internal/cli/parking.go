@@ -288,6 +288,11 @@ func newUnparkCommand(d Deps, opts *options) *cobra.Command {
   hub unpark --all            every session
   hub unpark --all --force    close all hub sessions and signal cancellation
 
+Cancel one session with a full ID or a short ID in its project:
+
+  hub unpark --id orbit.dev --force
+  hub unpark --project orbit --id dev --force
+
 A waiting session confirms within a few seconds. Sessions with outstanding notifications
 stay visible as 'finishing' while they reply. Use 'hub parking --all' to see pending stops.
 With --force agents see a cancellation notice on their next check. This preserves unread
@@ -303,11 +308,11 @@ messages and cannot kill an agent's running process.`,
 			}
 
 			if (all || len(args) > 0) && (who.id != "" || who.project != "") {
-				return errors.New("use --id and --project for your own session, or name targets or use --all")
+				return errors.New("choose one target form: --id with optional --project, positional names, or --all")
 			}
 
-			if force && !all && len(args) == 0 {
-				return errors.New("--force requires --all or a session or project name")
+			if force && !all && len(args) == 0 && who.id == "" {
+				return errors.New("--force requires --all, --id or a session or project name")
 			}
 
 			lot := parkingLot(d, cfg)
@@ -320,12 +325,18 @@ messages and cannot kill an agent's running process.`,
 			out := cmd.OutOrStdout()
 
 			if !all && len(args) == 0 {
-				self, err := who.party(d, cfg)
+				session, err := who.party(d, cfg)
 				if err != nil {
 					return err
 				}
 
-				return unparkSelf(out, lot, spots, self, reason)
+				if !force {
+					return unparkSelf(out, lot, spots, session, reason)
+				}
+
+				// An explicit cancellation must reach the named agent. Only that agent
+				// can confirm receipt of the stop, even when the caller used --id.
+				args = []string{session.String()}
 			}
 
 			targets, err := unparkTargets(cfg, spots, args)
