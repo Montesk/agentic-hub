@@ -2,8 +2,8 @@
 
 ## Next
 
-First, fix OpenCode session ID collisions in 0.1.2. Then select two or three features for
-0.2.0 from the [backlog](docs/backlog/tasks.md). See the [release plan](docs/backlog/releases.md).
+Review and release 0.1.2 before selecting two or three features for 0.2.0 from the
+[backlog](docs/backlog/tasks.md). See the [release plan](docs/backlog/releases.md).
 
 Measure the cost of waiting as chat histories and the number of active sessions grow.
 
@@ -26,6 +26,8 @@ Measure the cost of waiting as chat histories and the number of active sessions 
 - Platform-specific shell commands in the installed skill (2026-12-16)
 - Graceful stops, forced cancellation and full session IDs (2026-12-16)
 - Force a stop by short or full session ID (0.1.2, 2026-12-16)
+- Check release tags against master's first-parent history (2026-12-16)
+- OpenCode session identities and duplicate wait protection (0.1.2, 2026-12-16)
 
 ## Future work
 

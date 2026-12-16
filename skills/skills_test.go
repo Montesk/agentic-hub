@@ -58,3 +58,11 @@ func (t *skillsSuite) TestTheInvocationMatchesTheTargetShell() {
 	t.Contains(text, "& \"C:/my bin/hub.exe\" --home \"C:/my hub\"")
 	t.NotContains(text, "{{")
 }
+
+func (t *skillsSuite) TestAgentsReuseTheAssignedIDInsteadOfCopyingASharedExample() {
+	text := Render("/hub", "/bin/hub")
+	t.Contains(text, "Reuse the printed `--id`")
+	t.Contains(text, "another wait already uses")
+	t.Contains(text, "Do not ask the user to choose one")
+	t.NotContains(text, "--id dev-1")
+}

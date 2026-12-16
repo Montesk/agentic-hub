@@ -477,6 +477,106 @@ func (t *cliSuite) TestAWriterMustBeASessionOfAProject() {
 	t.Equal("no chats\n", t.ok("chat", "list"))
 }
 
+func (t *cliSuite) assignedID(out string) string {
+	match := regexp.MustCompile(`Reuse --id ([a-z0-9-]+\.[a-z2-7]{12}) for this session`).FindStringSubmatch(out)
+	t.Require().Len(match, 2, out)
+	t.Contains(out, "parked: "+match[1]+",")
+
+	return match[1]
+}
+
+func (t *cliSuite) TestSessionsWithoutAnIDGetSeparateReusableIDs() {
+	t.cwd = t.orbit()
+
+	first := t.assignedID(t.ok("park", "--wait", "0s"))
+	second := t.assignedID(t.ok("park", "--wait", "0s"))
+	t.NotEqual(first, second)
+	t.Contains(t.ok("chat", "open", "--id", first, "--topic", "review", "-m", "Review this."), first)
+	t.Contains(t.ok("park", "--id", first, "--wait", "0s"), "no news")
+	t.Contains(t.ok("park", "--id", second, "--wait", "0s"), "news: ")
+}
+
+func (t *cliSuite) TestTheOpenCodeHookIdentifiesReadersIndependentlyOfTheirSharedProcess() {
+	t.cwd = t.server()
+	t.env["OPENCODE_SESSION_ID"] = "first-session"
+	first := "web-deploy." + party.IDFrom("first-session")
+	second := "web-deploy." + party.IDFrom("second-session")
+
+	t.onSleep = func(n int) {
+		switch n {
+		case 1:
+			t.env["OPENCODE_SESSION_ID"] = "second-session"
+			t.Contains(t.ok("park", "--session", "Reviewer"), "news: "+deployChat)
+			t.Contains(t.ok("ack", deployChat, "1"), second+" acknowledged")
+			t.env["OPENCODE_SESSION_ID"] = "first-session"
+		case 2:
+			list := t.ok("parking")
+			t.Contains(list, first)
+			t.Contains(list, second)
+			t.Contains(list, "opencode")
+			t.Contains(t.ask(), "parked, and they get it now")
+		}
+	}
+
+	t.Contains(t.ok("park", "--session", "Reviewer"), "news: "+deployChat)
+	t.Contains(t.ok("park", "--wait", "0s"), "news: "+deployChat)
+	t.Contains(t.ok("ack", deployChat, "1"), first+" acknowledged")
+	t.Contains(t.ok("park", "--wait", "0s"), "no news")
+	t.env["OPENCODE_SESSION_ID"] = "second-session"
+	t.Contains(t.ok("park", "--wait", "0s"), "no news")
+	t.env["HUB_ID"] = "chosen"
+	t.Contains(t.ok("park", "--wait", "0s"), "parked: web-deploy.chosen,")
+	t.Contains(t.ok("park", "--id", "manual", "--wait", "0s"), "parked: web-deploy.manual,")
+}
+
+func (t *cliSuite) TestAConflictingWaitGetsANewReaderWithoutChangingTheOriginalTicketOrDeadline() {
+	t.cwd = t.server()
+
+	var second string
+
+	t.onSleep = func(n int) {
+		switch n {
+		case 1:
+			out := t.ok("park", "--id", "web-deploy.dev", "--session", "Second")
+			t.Contains(out, "web-deploy.dev already has an active wait")
+			t.NotContains(out, "session deadline")
+			second = t.assignedID(out)
+			t.Contains(out, "news: "+deployChat)
+			t.Contains(out, "hub ack "+deployChat+" 1 --project web-deploy --id "+strings.TrimPrefix(second, "web-deploy."))
+			t.Contains(out, "hub chat say <chat> --id "+second)
+			t.Contains(out, "hub park --id "+second)
+			t.Contains(out, "hub unpark --id "+second)
+			t.ok("ack", deployChat, "1", "--id", second)
+		case 2:
+			list := t.ok("parking")
+			t.Regexp(`web-deploy\.dev\s+First\s+parked`, list)
+			t.Regexp(`web-deploy\.[a-z2-7]{12}\s+Second\s+parked`, list)
+			t.ask()
+		}
+	}
+
+	out := t.ok("park", "1h", "--id", "dev", "--session", "First")
+	t.Contains(out, "news: "+deployChat)
+	t.Contains(out, "Reuse --id web-deploy.dev")
+	t.Contains(t.ok("park", "--id", "dev", "--wait", "0s"), "session deadline")
+	t.Contains(t.ok("park", "--id", second, "--wait", "0s"), "no news")
+	t.ok("ack", deployChat, "1", "--id", "dev")
+	t.Contains(t.ok("park", "--id", "dev", "--wait", "0s"), "no news")
+}
+
+func (t *cliSuite) TestOnlyAnOverlappingWaitChangesAnExistingIDRegardlessOfTheAgent() {
+	t.cwd = t.orbit()
+	t.env["HUB_ID"] = "original"
+	t.onSleep = func(n int) {
+		if n == 1 {
+			out := t.ok("park", "--agent", "another-tool", "--wait", "0s")
+			t.NotEqual("orbit.original", t.assignedID(out))
+		}
+	}
+	t.Contains(t.ok("park", "--agent", "first-tool", "--wait", "1s"), "parked: orbit.original,")
+	t.Contains(t.ok("park", "--agent", "another-tool", "--wait", "0s"), "parked: orbit.original,")
+}
+
 func (t *cliSuite) TestAChatIsOpenInProjectsOfTheHub() {
 	t.Contains(t.fails("chat", "open", "--project", "orbit", "--id", "p1", "--with", "nobody", "--topic", "x", "-m", "hello"),
 		`no project "nobody"`)
@@ -646,7 +746,7 @@ func (t *cliSuite) TestAnOldChatCallsNobody() {
 
 func (t *cliSuite) TestParkTakesTheProjectFromTheFolderAndTheIDFromTheEnvironment() {
 	t.cwd = t.orbit()
-	t.Contains(t.fails("park", "--wait", "0s"), "--id is missing")
+	t.True(strings.HasPrefix(t.assignedID(t.ok("park", "--wait", "0s")), "orbit."))
 
 	t.env["HUB_ID"] = "p12"
 	t.Contains(t.ok("park", "--wait", "0s"), "parked: orbit.p12, ")

@@ -238,6 +238,24 @@ chat to include another project. See [communication rules and file formats](docs
 
 ### Parking
 
+#### Park multiple agents
+
+With the upcoming 0.1.2 patch, ask each agent to park as usual. Run `hub parking` to
+see their names and notes. Two readers can share a display name. Each receives and
+acknowledges messages independently.
+
+The hub keeps an existing ID unless another running wait already uses it in the same
+project. In that case the first wait continues unchanged and the new wait gets a fresh
+ID. The hub also assigns an ID when the agent has none. If you're running commands by
+hand, reuse the ID printed by `hub park` for later waits, replies and acknowledgments.
+See [session identity](docs/communication.md#who-a-session-is) for details.
+
+With 0.1.1, choose distinct IDs manually and finish existing waits before upgrading.
+Reinstall the skill after upgrading. OpenCode reads the user skill in `~/.agents/skills/`
+installed by `hub skill install --user --agent codex` or `--agent all`.
+
+#### Wait for messages
+
 `hub park` waits for new messages. After handling each chat, run the `hub ack` command printed by the wait.
 The number is the last message in that notification. A later reply stays pending. If a turn ends before
 acknowledgment, the next wait reports the messages again. Check the chat before repeating work. When a
@@ -313,8 +331,20 @@ It checks configuration, both agent skills, message delivery and acknowledgment.
 runner downloads the same artifact, verifies the AMD64 archive and tests a temporary installation
 in PowerShell and Git Bash. Both jobs must pass before publication.
 
-After release approval, push a tag such as `v0.1.1` on the reviewed commit. Only a tag matching
-`vMAJOR.MINOR.PATCH` triggers publication. The release job verifies the checksums and publishes
+Merge the reviewed pull request into `master` first. After release approval, fetch
+`origin/master` and tag the resulting commit on `master`. For example, substitute the
+approved version and the full commit SHA shown on the merged pull request below.
+
+```sh
+git fetch origin master
+git log --first-parent --oneline origin/master -10
+git tag -a vMAJOR.MINOR.PATCH <merge-sha> -m "Agentic Hub vMAJOR.MINOR.PATCH"
+git push origin refs/tags/vMAJOR.MINOR.PATCH
+```
+
+CI checks that the tagged commit appears in the first-parent history of `master`.
+This excludes a PR branch tip even after a merge commit has incorporated its changes.
+Only a tag matching `vMAJOR.MINOR.PATCH` triggers publication. The release job verifies the checksums and publishes
 `hub_{darwin,linux,windows}_{amd64,arm64}.tar.gz` and `checksums.txt` to GitHub Releases. Each archive
 contains `hub` (`hub.exe` on Windows) and `LICENSE`. Run `make test-dist VERSION=v0.1.1` to preview
 a release locally. On Windows, follow it with

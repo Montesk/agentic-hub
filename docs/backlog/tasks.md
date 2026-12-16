@@ -13,18 +13,9 @@ below are proposals unless the text describes current behavior.
   See [stop waiting](../../README.md#stop-waiting).
 - [x] **Cancel one session by ID (0.1.2).** Accept `--force` with either a full
   `--id` or a short ID and its project. Preserve the stop notice for the targeted agent.
-- [ ] **Prevent session ID collisions in OpenCode (0.1.2).** Two OpenCode sessions parked
-  in the same project using the same ID. The second appeared to replace the first, and the
-  user had to inspect debug output to understand why. Sessions with the same full ID share
-  a parking journal and acknowledgment history.
-
-  Check which stable identifiers OpenCode provides. When the hub cannot detect one, guide
-  agents to choose distinct IDs and reuse them across commands. Detect a second active wait
-  for the same ID and explain how to resolve the conflict without disturbing the first wait.
-  Verify that two sessions can park concurrently and acknowledge the same message independently.
-
-  Until then, assign each session a unique `--id` within the project and keep using it on
-  that session's commands. The `--session` flag sets a display name only.
+- [x] **Prevent session ID collisions in OpenCode (0.1.2).** [Parking multiple agents](../../README.md#park-multiple-agents)
+  works across tools. The hub assigns an ID when one is missing or already in use by
+  an active wait. Each agent receives and acknowledges the same message independently.
 
 ## Release preparation
 

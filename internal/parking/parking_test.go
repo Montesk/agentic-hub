@@ -418,6 +418,41 @@ func (t *parkingSuite) TestWaitDoesNotParkASessionWithABadName() {
 	t.Empty(t.board.asked, "the source was not asked")
 }
 
+func (t *parkingSuite) TestASecondWaitCannotConsumeTheFirstWaitersStopOrChangeItsJournal() {
+	t.onSleep = func(_ int) error {
+		t.Require().NoError(t.lot.Unpark(e1, "end review", true))
+		before := t.journal(e1)
+		other := t.waiter
+		other.OnPark = func() { t.Fail("a rejected wait cannot announce a ticket") }
+		_, err := other.Wait(context.Background(), ticket(e1), 0)
+		t.Require().ErrorIs(err, ErrAlreadyWaiting)
+		t.Equal(before, t.journal(e1))
+
+		return nil
+	}
+
+	out := t.outcome(e1)
+	t.True(out.Forced)
+	t.Equal("end review", out.Reason)
+	t.onSleep = nil
+	t.board.last[review] = 1
+	t.Equal([]News{{Topic: review, First: 1, Last: 1}}, t.wait(e1))
+}
+
+func (t *parkingSuite) TestWaitLocksAreLocalToTheFullSessionAndReleasedOnInterruption() {
+	other := party.Party{Project: "orbit", ID: e1.ID}
+	t.onSleep = func(_ int) error {
+		_, err := t.waiter.Wait(context.Background(), ticket(other), 0)
+		t.Require().NoError(err)
+
+		return context.Canceled
+	}
+	_, err := t.waiter.Wait(context.Background(), ticket(e1), time.Minute)
+	t.Require().ErrorIs(err, context.Canceled)
+	_, err = t.waiter.Wait(context.Background(), ticket(e1), 0)
+	t.Require().NoError(err)
+}
+
 // A message has no receiver. Every session that waits gets it, whether it shares a project with another or not.
 func (t *parkingSuite) TestEveryWaitingSessionGetsTheNews() {
 	t.board.last[deploy] = 1

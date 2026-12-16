@@ -68,6 +68,9 @@ and did not write, or when --wait has passed. Every parked session gets every me
 far each one has read. Keep one wait running per session. After handling each chat, run the printed hub ack
 command. Unacknowledged messages return on your next wait.
 
+If no ID is available or a wait already owns it, the hub assigns a new session.
+Reuse the printed --id for replies, acknowledgments, later waits and your own unpark.
+
 Start a window with 'hub park 2h' or 'hub park --until 03:00' (today, local time). Resume with 'hub park'
 after handling news. Use --wait to cap an individual command. Stop after 'deadline reached' or 'unparked'.`,
 		Args: cobra.MaximumNArgs(1),
@@ -77,22 +80,13 @@ after handling news. Use --wait to cap an individual command. Stop after 'deadli
 				return err
 			}
 
-			reader, err := who.party(d, cfg)
-			if err != nil {
-				return err
-			}
-
-			lot := parkingLot(d, cfg)
-			now := d.Now()
-
-			deadline, err := parkDeadline(lot, reader, now, args, until)
+			requested, err := who.resolve(d, cfg, true)
 			if err != nil {
 				return err
 			}
 
 			ticket := parking.Ticket{
-				Party:   reader,
-				Until:   deadline,
+				Party:   requested,
 				Session: session,
 				Agent:   firstNonEmpty(agent, agentInEnv(d)),
 				Note:    note,
@@ -118,30 +112,63 @@ after handling news. Use --wait to cap an individual command. Stop after 'deadli
 			}
 
 			out := cmd.OutOrStdout()
-			limit := wait
-
-			if !deadline.IsZero() {
-				remaining := max(0, deadline.Sub(now))
-				if !cmd.Flags().Changed("wait") || remaining < limit {
-					limit = remaining
-				}
-
-				fmt.Fprintf(out, "session deadline: %s\n", deadline.In(now.Location()).Format(time.RFC3339))
-			}
-
-			fmt.Fprintf(out, "parked: %s, waiting up to %s for news\n", reader, limit)
-
 			waiter := parking.Waiter{
-				Lot:    lot,
+				Lot:    parkingLot(d, cfg),
 				Source: chatNews{chats: chatStore(d, cfg)},
 				Every:  every,
 				Fresh:  fresh,
 				Sleep:  d.Sleep,
 			}
 
-			end, err := waiter.Wait(cmd.Context(), ticket, limit)
-			if err != nil {
-				return err
+			var (
+				end   parking.Outcome
+				limit time.Duration
+			)
+
+			waiter.OnPark = func() {
+				if ticket.Party != requested {
+					fmt.Fprintf(out, "%s already has an active wait. Started a separate session.\n", requested)
+				}
+
+				if !ticket.Until.IsZero() {
+					fmt.Fprintf(out, "session deadline: %s\n", ticket.Until.In(d.Now().Location()).Format(time.RFC3339))
+				}
+
+				fmt.Fprintf(out, "parked: %s, waiting up to %s for news\n", ticket.Party, limit)
+				fmt.Fprintf(out, "Reuse --id %s for this session.\n", ticket.Party)
+			}
+
+			for {
+				// Resolve the deadline per reader. A new session must never inherit
+				// another waiter's window, even when both requested the same ID.
+				now := d.Now()
+
+				ticket.Until, err = parkDeadline(waiter.Lot, ticket.Party, now, args, until)
+				if err != nil {
+					return err
+				}
+
+				limit = wait
+
+				if !ticket.Until.IsZero() {
+					remaining := max(0, ticket.Until.Sub(now))
+					if !cmd.Flags().Changed("wait") || remaining < limit {
+						limit = remaining
+					}
+				}
+
+				end, err = waiter.Wait(cmd.Context(), ticket, limit)
+				if errors.Is(err, parking.ErrAlreadyWaiting) {
+					ticket.ID = newSessionID()
+
+					continue
+				}
+
+				if err != nil {
+					return err
+				}
+
+				break
 			}
 
 			if end.Unparked {
@@ -163,8 +190,11 @@ after handling news. Use --wait to cap an individual command. Stop after 'deadli
 				return nil
 			}
 
+			reader := ticket.Party
+
 			if len(end.News) == 0 {
 				fmt.Fprintf(out, "no news in %s. Park again to keep waiting.\n", limit)
+				fmt.Fprintf(out, "Resume with hub park --id %s\n", reader)
 
 				return nil
 			}
@@ -175,15 +205,15 @@ after handling news. Use --wait to cap an individual command. Stop after 'deadli
 			}
 
 			fmt.Fprintln(out, "read:   hub chat read <chat>")
-			fmt.Fprintln(out, `answer: hub chat say <chat> -m "..."`)
-			fmt.Fprintln(out, "Check your row in hub parking --all before replying. On forced, stop safely and run hub unpark.")
-			fmt.Fprintln(out, "If still waiting, park again. When done, run hub unpark.")
+			fmt.Fprintf(out, "answer: hub chat say <chat> --id %s -m \"...\"\n", reader)
+			fmt.Fprintln(out, "Check your row in hub parking --all before replying. On forced, stop safely.")
+			fmt.Fprintf(out, "If still waiting, park again with hub park --id %s. When done, run hub unpark --id %s.\n", reader, reader)
 
 			return nil
 		},
 	}
 	who.add(cmd)
-	cmd.Flags().StringVar(&session, "session", "", "the name your own tool knows your session by, for the one who looks for it")
+	cmd.Flags().StringVar(&session, "session", "", "display name only, use a distinct --id for each session")
 	cmd.Flags().StringVar(&agent, "agent", "", "which agent you are: claude, codex, ... (default: read from the environment)")
 	cmd.Flags().StringVar(&note, "note", "", "what you wait for, in a few words")
 	cmd.Flags().StringArrayVar(&refs, "ref", nil, "what else your tools know your session by, as kind=value; may be given several times")

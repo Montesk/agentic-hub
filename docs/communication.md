@@ -35,13 +35,18 @@ The hub infers the project from the working folder. You can also specify `--proj
 or use a full session ID such as `--id orbit.dev` from any directory. If you supply both,
 the projects must agree. The hub chooses the ID in this order.
 
-1. `--id <id>`;
-2. the environment variable `HUB_ID`;
-3. made from the session id the agent tool puts into the environment (`CLAUDE_CODE_SESSION_ID`,
-   `CODEX_SESSION_ID`, `CODEX_THREAD_ID`): six letters and digits, always the same for the same session.
+1. An explicit `--id`.
+2. The environment variable `HUB_ID`.
+3. A six-character ID derived from the first available session identifier in
+   `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID`, `CODEX_THREAD_ID` or `OPENCODE_SESSION_ID`.
+   OpenCode can supply the last value through its optional `shell.env` hook.
 
-So every command of one session speaks as the same session, and the agent does not have to remember an id.
-`chat open`, `chat say` and `park` print it. A session without any of the three is told to pick an id.
+If none is available, `hub park` assigns a random ID. If another process is actively
+waiting with the requested ID in that project, the newcomer receives a new ID automatically.
+Use the full ID printed by `park` for `chat open`, `chat say`, `ack`, subsequent waits and
+your own `unpark`. An earlier journal or a matching display name does not cause a conflict.
+If you need an ID before opening a chat, use `hub park --wait 0s` and handle any news.
+Set `HUB_ID` only for a single session, since child processes inherit it.
 
 ## The rules for agents
 
@@ -190,7 +195,13 @@ hub unpark --all --force    # close all hub sessions and signal cancellation
 
 ```
 parking/<project>/<id>.jsonl        the journal of one session: one JSON line per event
+parking/<project>/<id>.jsonl.lock   the file locked by a running wait
 ```
+
+Each wait takes an exclusive OS lock before reading a pending stop or writing its ticket.
+A second wait with the same full ID acquires its own lock under a new ID. The original
+wait keeps its deadline, messages and stop requests. The OS releases the lock on exit, even after a
+crash. The empty lock file stays in place. Its presence alone does not indicate an active wait.
 
 ```
 {"event":"parked","at":"2026-12-08T22:00:00+03:00","ticket":{"project":"web-deploy","id":"m7c2xa","session":"Release engineer","agent":"claude","dir":"...","note":"waiting for deploy requests","refs":{"claude-session":"..."}}}

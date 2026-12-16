@@ -1,5 +1,23 @@
 # History
 
+## 2026-12-16 — Independent readers
+
+The hub assigns an ID when none is available or a running wait already owns the requested
+ID. This works across tools. The skill tells agents to reuse the ID printed by the hub.
+OpenCode 1.19.4 also exposes a session ID to its `shell.env` hook. The hub can read that
+value from `OPENCODE_SESSION_ID` without relying on a shared process ID.
+
+Two concurrent waits previously wrote to the same journal and the second could hide the
+first. Each wait now holds an OS file lock through `gofrs/flock` on a separate file.
+This leaves the journal accessible to other commands and allows recovery after a crash.
+The isolated installation test starts two processes and checks independent acknowledgment.
+
+## 2026-12-16 — Release tags after merge
+
+Tag builds fetch the full history and verify that the commit is on the first-parent line
+of `master`. A branch tip can be an ancestor of a merge without being the reviewed merge
+commit. The first-parent check also allows a release to finish if master advances during CI.
+
 ## 2026-12-16 — Forced stops by ID
 
 With `--force`, an explicit `--id` identifies the target of a cancellation. The same

@@ -29,6 +29,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gofrs/flock"
+
 	"github.com/Montesk/agentic-hub/internal/party"
 )
 
@@ -502,6 +504,34 @@ type Waiter struct {
 	Fresh  time.Duration // how old a message may be to call a reader that was never in its topic; zero means DefaultFresh
 	// Sleep waits for the pause or until ctx ends (nil: the real clock).
 	Sleep func(ctx context.Context, d time.Duration) error
+	// OnPark runs only after the ticket has been recorded.
+	OnPark func()
+}
+
+// ErrAlreadyWaiting means another process is waiting as the same reader.
+var ErrAlreadyWaiting = errors.New("already has an active wait")
+
+// Lock a separate file so other commands can still read and append to the journal.
+// The OS releases the lock on exit, including a crash. Keep the file in place so
+// a new opener never locks a different file while an earlier handle is in use.
+func (l Lot) lockWait(p party.Party) (*flock.Flock, error) {
+	path := l.journal(p) + ".lock"
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return nil, err
+	}
+
+	lock := flock.New(path)
+
+	ok, err := lock.TryLock()
+	if err != nil {
+		return nil, fmt.Errorf("lock wait for %s: %w", p, err)
+	}
+
+	if !ok {
+		return nil, ErrAlreadyWaiting
+	}
+
+	return lock, nil
 }
 
 // Outcome is how a wait ended: with news, with a request to stop waiting, or, when it holds neither, because
@@ -519,10 +549,23 @@ type Outcome struct {
 // the limit passes or ctx ends. When ctx ends it returns ctx's error. A request to stop that the session has
 // not answered yet ends the wait before it begins, and comes before news. Every way out is written into the
 // journal: called, or left with the reason.
-func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) (Outcome, error) {
+func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) (result Outcome, err error) {
 	if err := t.Check(); err != nil {
 		return Outcome{}, err
 	}
+
+	// Acquire before checking for a stop so a duplicate cannot consume the
+	// original waiter's pending request or change its ticket.
+	lock, err := w.Lot.lockWait(t.Party)
+	if err != nil {
+		return Outcome{}, err
+	}
+
+	defer func() {
+		if closeErr := lock.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 
 	if out, asked, err := w.asked(t); asked || err != nil {
 		return out, err
@@ -530,6 +573,10 @@ func (w Waiter) Wait(ctx context.Context, t Ticket, limit time.Duration) (Outcom
 
 	if err := w.Lot.Park(t); err != nil {
 		return Outcome{}, err
+	}
+
+	if w.OnPark != nil {
+		w.OnPark()
 	}
 
 	every, fresh, sleep := w.Every, w.Fresh, w.Sleep

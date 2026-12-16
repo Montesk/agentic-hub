@@ -35,6 +35,8 @@ once. Keep credentials out of chat messages, error text, logs, tests, commits an
   Use a dated folder under `tmp/` for reversible local removal.
 - Update `PLANS.md` and `HISTORY.md` for meaningful changes. Document every make target in `README.md`.
 - Obtain approval before publishing changes, merging to master or rewriting shared history.
+  Check pending reviews and ask for explicit approval immediately before each merge.
+  Cut releases from master after the reviewed changes have merged.
 
 ## Communication model
 
