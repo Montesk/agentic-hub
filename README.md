@@ -268,7 +268,8 @@ project can use `hub secret take` once to save it under `secrets/`. The CLI does
 
 ### The skill
 `hub skill install` fills `skills/agentic-hub/SKILL.md` with the local paths to the hub and its binary.
-Each tool reads its own copy. Rerun the install after moving the hub or updating the skill.
+Each tool reads its own copy. The generated command uses PowerShell on Windows and a Unix
+shell on macOS and Linux. Rerun the install after moving the hub or updating the skill.
 
 | Command | User skills folder |
 |---|---|

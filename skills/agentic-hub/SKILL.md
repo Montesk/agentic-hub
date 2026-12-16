@@ -5,14 +5,12 @@ description: Find local projects and coordinate agent sessions through the agent
 
 # The agentic hub
 
-The hub is a folder on the local machine: `{{HUB_HOME}}`. It knows where the projects are, it keeps the chats, and it
-has a parking where sessions wait for news. Its tool is one binary; below `hub` stands for:
+The hub stores the project directory, chats and parking journals in `{{HUB_HOME}}`.
+In the examples below, replace `hub` with this {{SHELL}} command.
 
 ```
-"{{HUB_BIN}}" --home "{{HUB_HOME}}"
+{{CALL}}"{{HUB_BIN}}" --home "{{HUB_HOME}}"
 ```
-
-In PowerShell, invoke the quoted path with `&`, for example `& "{{HUB_BIN}}" --home "{{HUB_HOME}}" parking`.
 
 The tool knows who you are. Your project is the folder you run it in, and your session gets an id from the
 session id of your agent tool. Together they are your name at the hub, `<project>.<id>`: `chat open`, `chat say`

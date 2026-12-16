@@ -5,9 +5,8 @@ below are proposals unless the text describes current behavior.
 
 ## Fixes
 
-- [ ] **Match the installed skill to the platform.** On macOS, an agent using GLM flagged
-  the PowerShell example in the generated skill. Show Unix shell instructions on macOS and
-  Linux and keep the PowerShell example on Windows.
+- [x] **Match the installed skill to the platform.** On macOS and Linux the generated
+  skill now shows a Unix shell command. On Windows it shows a PowerShell command.
 - [ ] **Make it clear when all sessions have stopped waiting.** After `hub unpark --all`,
   a session that already received news can remain listed as `called`. It checks the stop
   request the next time it parks. The active list should reflect that it has stopped waiting.

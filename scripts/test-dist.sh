@@ -35,6 +35,7 @@ test "$(hub where orbit)" = "$PWD"
 hub skill install --user --agent all
 for dir in .agents .claude; do
     grep -F "\"$HOME/.local/bin/hub\" --home \"$HOME/.agentic-hub\"" "$HOME/$dir/skills/agentic-hub/SKILL.md"
+    if grep -i powershell "$HOME/$dir/skills/agentic-hub/SKILL.md"; then exit 1; fi
 done
 
 hub chat open --id dev --topic release-check -m "Review the release." > "$HOME/opened"

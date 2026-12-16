@@ -28,7 +28,7 @@ hub skill install --user --agent all
 if ($LASTEXITCODE -ne 0) { throw 'Skill installation failed' }
 foreach ($agent in '.agents', '.claude') {
     $skill = Get-Content -Raw "$agent/skills/agentic-hub/SKILL.md"
-    if (!$skill.Contains($bin.Replace('\', '/') + '/hub.exe')) { throw "Wrong binary for $agent" }
+    if (!$skill.Contains('& "' + $bin.Replace('\', '/') + '/hub.exe" --home')) { throw "Wrong invocation for $agent" }
 }
 $bashVersion = & "$env:ProgramFiles\Git\bin\bash.exe" --noprofile --norc -c 'hub version'
 if ($LASTEXITCODE -ne 0 -or $bashVersion -ne $version) { throw 'Git Bash version mismatch' }

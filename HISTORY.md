@@ -1,5 +1,11 @@
 # History
 
+## 2026-12-16 — Platform-specific skills
+
+The skill renderer uses the binary's target operating system to choose the shell example.
+PowerShell needs the call operator before a quoted executable. Unix shells run the quoted
+path directly.
+
 ## 2026-12-16 — Make arguments
 
 The CLI shortcuts accept a complete argument list through `ARGS`. Explicit arguments replace
