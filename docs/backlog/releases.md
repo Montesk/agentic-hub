@@ -10,8 +10,8 @@ must be able to wait and acknowledge messages independently.
 
 ## 0.2.0 · Features
 
-Prioritize the [feature requests](tasks.md#feature-requests) and select two or three after
-reviewing their scope. The selection is still open.
+The first feature is [finding the active configuration](../../README.md#find-the-active-configuration)
+with `hub config paths`. Select one or two more from the [feature requests](tasks.md#feature-requests).
 
 ## Released
 

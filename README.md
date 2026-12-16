@@ -8,6 +8,7 @@ retrieval. The hub stores its data locally. The repositories it indexes can be c
 
 | Task | Commands |
 |---|---|
+| Locate configuration files and check the setup | [`hub config paths`](#find-the-active-configuration) (planned for 0.2.0), `hub check` |
 | Find a project and see what it does | `hub projects`, `hub show <project>`, `hub where <project>` |
 | Start a discussion or reply | `hub chat open`, `hub chat say`, `hub chat list`, `hub chat read` |
 | Wait for messages and see who is waiting | `hub park`, `hub ack`, `hub parking`, `hub unpark` |
@@ -227,6 +228,34 @@ default for every project.
 The tool checks `--home`, `HUB_HOME`, the working directory and its parents, the binary directory
 and its parents, then `~/.agentic-hub`, in that order. Only `hub init` creates a hub. It uses
 `--home`, `HUB_HOME` or `~/.agentic-hub` and skips directory discovery.
+
+### Find the active configuration
+
+`hub config paths` shows the absolute paths of the base and local files.
+If the local file is missing, the command marks its expected path with
+`(missing)` and leaves the directory unchanged. Use `hub check` to validate the setup.
+
+Try another hub or environment for one command without changing your defaults.
+
+```sh
+hub config paths
+hub --home "/path/to/another hub" --env work config paths
+```
+
+To keep using the same hub in new terminals, set `HUB_HOME` to the directory containing
+`config.json`. Substitute your own directory in the examples below.
+
+In PowerShell, run this once and reopen your terminal or IDE.
+
+```powershell
+[Environment]::SetEnvironmentVariable('HUB_HOME', 'C:\Projects\my-hub', 'User')
+```
+
+For Bash or Zsh, add this line to `~/.bashrc` or `~/.zshrc` and start a new shell.
+
+```sh
+export HUB_HOME="$HOME/projects/my-hub"
+```
 
 ## Features
 

@@ -32,9 +32,8 @@ below are proposals unless the text describes current behavior.
   can register projects after installation without editing JSON by hand. Consider `--config`
   with subcommands. Keep any interactive prompts optional so scripts can use the same commands
   and a future UI can reuse the underlying operations.
-- [ ] **Show which configuration is active.** Add a way to print the paths of the configuration
-  files in use. Document how to set `HUB_HOME` persistently and how to try another location
-  for one command with `--home`.
+- [x] **Show which configuration is active.** [Find the active configuration](../../README.md#find-the-active-configuration)
+  covers `hub config paths`, a persistent `HUB_HOME` and a one-command `--home` override.
 - [ ] **Update an installed hub.** Add an update command that compares the installed and target
   versions, downloads the new binary and applies any required migrations to configuration
   and local data.

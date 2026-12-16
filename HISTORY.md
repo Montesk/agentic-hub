@@ -1,5 +1,12 @@
 # History
 
+## 2026-12-16 — Active configuration paths
+
+`hub config paths` uses the same home and environment selection as `hub check`.
+It shows the absolute paths before project validation so a user can locate a file
+that needs a correction. On a fresh installation it marks the expected local file
+as missing without creating it or printing configuration values.
+
 ## 2026-12-16 — Independent readers
 
 The hub assigns an ID when none is available or a running wait already owns the requested

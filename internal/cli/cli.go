@@ -89,6 +89,7 @@ func NewRootCommand(d Deps) *cobra.Command {
 		"the local file to read, config.<name>.<env>.json (default: HUB_ENV, then "+config.DefaultEnv+")")
 	root.AddCommand(
 		newInitCommand(d, opts),
+		newConfigCommand(d, opts),
 		newCheckCommand(d, opts),
 		newProjectsCommand(d, opts),
 		newShowCommand(d, opts),
