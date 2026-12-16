@@ -37,7 +37,7 @@ help:
 	$(info make test-host                   - go test ./... locally without Docker or -race)
 	$(info --- the tool)
 	$(info make build                       - $(HUB), with the version and the commit in it)
-	$(info make dist                        - macOS and Linux archives and SHA-256 checksums in build/dist)
+	$(info make dist                        - macOS, Linux and Windows archives and SHA-256 checksums in build/dist)
 	$(info make test-dist                   - build the archives and test a standalone Linux install in Docker)
 	$(info make doctor                      - hub check: the configuration, and the folder of each project)
 	$(info make projects                    - the projects the hub knows)
@@ -85,12 +85,14 @@ build:
 dist:
 	@set -eu; \
 	mkdir -p build/dist; \
-	for os in darwin linux; do \
+	for os in darwin linux windows; do \
+		bin=hub; \
+		if [ "$$os" = windows ]; then bin=hub.exe; fi; \
 		for arch in amd64 arm64; do \
 			name="hub_$${os}_$$arch"; \
 			echo "building $$name $(VERSION)"; \
-			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(BUILD) -o "build/$$name/hub" ./cmd/hub; \
-			tar -czf "build/dist/$$name.tar.gz" LICENSE -C "build/$$name" hub; \
+			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(BUILD) -o "build/$$name/$$bin" ./cmd/hub; \
+			tar -czf "build/dist/$$name.tar.gz" LICENSE -C "build/$$name" "$$bin"; \
 		done; \
 	done
 	cd build/dist && $(if $(shell command -v sha256sum),sha256sum,shasum -a 256) hub_*.tar.gz > checksums.txt

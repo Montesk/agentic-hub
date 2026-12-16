@@ -1,5 +1,11 @@
 # History
 
+## 2026-12-16 — Windows installation
+
+Release archives now include Windows AMD64 and ARM64 builds. The archive layout uses the same
+tar and checksum tools across platforms. A Windows job checks the AMD64 artifact in a temporary
+user profile with PowerShell and Git Bash before publication.
+
 ## 2026-12-16 — Release planning
 
 The release plan and backlog live in `docs/backlog/` so requests and proposed versions can be

@@ -3,6 +3,10 @@
 set -eu
 cd /dist
 sha256sum -c checksums.txt
+for windows in hub_windows_amd64.tar.gz hub_windows_arm64.tar.gz; do
+    tar -tzf "$windows" | grep -Fx hub.exe
+    tar -tzf "$windows" | grep -Fx LICENSE
+done
 case "$(uname -m)" in
     x86_64) arch=amd64 ;;
     aarch64) arch=arm64 ;;

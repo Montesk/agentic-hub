@@ -18,17 +18,57 @@ Each project keeps its own build instructions and rules. The hub needs no tracke
 
 ## Quick start
 
+### Install on Windows
+
+In [GitHub Releases](https://github.com/Montesk/agentic-hub/releases/tag/v0.1.1), download
+`checksums.txt` and either `hub_windows_amd64.tar.gz` (Intel or AMD) or
+`hub_windows_arm64.tar.gz` (Windows on ARM). Save both files in the same folder.
+Open PowerShell there and run these commands. On ARM, change `amd64` to `arm64` first.
+Windows 10 version 1803 and later include `tar.exe`.
+
+```powershell
+$archive = 'hub_windows_amd64.tar.gz'
+$bin = Join-Path $HOME '.local\bin'
+$hash = (Get-FileHash $archive -Algorithm SHA256 -ErrorAction Stop).Hash
+if (!(Select-String -Path checksums.txt -Pattern "^$hash [ *]$([regex]::Escape($archive))$")) {
+    throw 'Windows archive checksum mismatch'
+}
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
+tar.exe -xzf $archive -C $bin hub.exe
+if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
+& "$bin\hub.exe" version
+```
+
+Alternatively, with Go 1.27 on your path, install the tagged module from PowerShell.
+Use this method for `v0.1.0`, which has no Windows archive.
+
+```powershell
+$env:GOBIN = Join-Path $HOME '.local\bin'
+go install github.com/Montesk/agentic-hub/cmd/hub@v0.1.1
+```
+
+For either method, search Windows for **Edit environment variables for your account**.
+Under **User variables**, edit **Path**, choose **New** and enter `%USERPROFILE%\.local\bin`.
+If you already have a hub, also set the user variable `HUB_HOME` to the folder containing
+your existing `config.json`, local configuration, chats and parking journals.
+
+Close and reopen your terminal app or IDE so new shells inherit the changes. Run
+`Get-Command hub` in PowerShell or `type -a hub` in Git Bash to confirm which executable
+will run. Check `hub version` in both. If another program named `hub` comes first, use the
+full path or adjust the order of your user Path entries. Continue with
+[setup](#set-up-an-installed-binary).
+
 ### Install on macOS or Linux
 
 Download a binary from [GitHub Releases](https://github.com/Montesk/agentic-hub/releases) on the
-machine where your agents run. The commands below install `v0.1.0`. They select Apple
+machine where your agents run. The commands below install `v0.1.1`. They select Apple
 Silicon or Intel on macOS and ARM64 or x86-64 on Linux, check the archive and install `hub` in
 `~/.local/bin`. You need no checkout, Go toolchain, Docker or administrator access.
 
 ```sh
 (
   set -eu
-  version=v0.1.0
+  version=v0.1.1
   base="https://github.com/Montesk/agentic-hub/releases/download/$version"
   case "$(uname -s)" in
     Darwin) os=darwin ;;
@@ -61,7 +101,7 @@ Silicon or Intel on macOS and ARM64 or x86-64 on Linux, check the archive and in
 Alternatively, with Go 1.27 installed, build the same tagged version directly on the target machine.
 
 ```sh
-GOBIN="$HOME/.local/bin" go install github.com/Montesk/agentic-hub/cmd/hub@v0.1.0
+GOBIN="$HOME/.local/bin" go install github.com/Montesk/agentic-hub/cmd/hub@v0.1.1
 ```
 
 For either method, add the `export` line to your shell startup file (for example, `~/.zshrc` on macOS).
@@ -72,12 +112,12 @@ export PATH="$HOME/.local/bin:$PATH"
 hub version
 ```
 
-To upgrade, repeat the install with the new version and reinstall the skill. Keep your hub directory.
-
 ### Set up an installed binary
 
-If you already have a hub, set `HUB_HOME` to its folder to keep your configuration, chats and parking
-journals. Skip to `hub check` below.
+To upgrade, repeat the installation with the new version. If you already have a hub, set
+`HUB_HOME` to its folder to keep your configuration, chats and parking journals. Skip to
+`hub check` below and reinstall the skills from the installed binary. This replaces any
+references to a checkout's `build/go/hub` in the user skills.
 
 On a new machine, run this once to create `~/.agentic-hub` with the base configuration, the schema
 and an example. To use a different new or empty directory, set `HUB_HOME` first.
@@ -88,6 +128,7 @@ hub init
 
 Create `config.agentic-hub.dev.json` in your hub directory (by default `~/.agentic-hub`).
 Replace the path below with the absolute path of a project on this machine.
+On Windows, use forward slashes in JSON paths, for example `C:/Projects/orbit`.
 
 ```json
 {
@@ -244,13 +285,17 @@ writes directly into a skills folder of your choice.
 
 GitHub Actions runs `make check` and `make test-dist` on branch pushes, pull requests and stable
 version tags. Download the `hub-binaries` workflow artifact to try the archives before a release.
-The installation test runs the Linux binary in an offline Alpine container with only the release
-directory mounted. It checks configuration, both agent skills, message delivery and acknowledgment.
+The Linux test runs in an offline Alpine container with only the release directory mounted.
+It checks configuration, both agent skills, message delivery and acknowledgment. A Windows
+runner downloads the same artifact, verifies the AMD64 archive and tests a temporary installation
+in PowerShell and Git Bash. Both jobs must pass before publication.
 
-After release approval, push a tag such as `v0.1.0` on the reviewed commit. Only a tag matching
+After release approval, push a tag such as `v0.1.1` on the reviewed commit. Only a tag matching
 `vMAJOR.MINOR.PATCH` triggers publication. The release job verifies the checksums and publishes
-`hub_{darwin,linux}_{amd64,arm64}.tar.gz` and `checksums.txt` to GitHub Releases. Each archive
-contains `hub` and `LICENSE`. Run `make test-dist VERSION=v0.1.0` to preview a release locally.
+`hub_{darwin,linux,windows}_{amd64,arm64}.tar.gz` and `checksums.txt` to GitHub Releases. Each archive
+contains `hub` (`hub.exe` on Windows) and `LICENSE`. Run `make test-dist VERSION=v0.1.1` to preview
+a release locally. On Windows, follow it with
+`powershell.exe -NoProfile -File scripts/test-windows.ps1 -Commit (git rev-parse HEAD)` in PowerShell.
 
 ## Make commands
 
@@ -267,7 +312,7 @@ and Git Bash. Set `GO=` to override the Go executable.
 | `make test` | `go test -race ./...` in the same image |
 | `make test-host` | `go test ./...` locally without Docker or `-race` |
 | `make build` | `build/go/hub`, with the version and the commit in it |
-| `make dist` | Cross-compile macOS and Linux binaries for AMD64 and ARM64 and write archives and SHA-256 checksums to `build/dist/` |
+| `make dist` | Cross-compile macOS, Linux and Windows binaries for AMD64 and ARM64 and write archives and SHA-256 checksums to `build/dist/` |
 | `make test-dist` | Run `make dist` and test the Linux archive in a clean Docker container |
 | `make doctor` | `hub check`: the configuration and the folder of each project |
 | `make projects` | the projects the hub knows |

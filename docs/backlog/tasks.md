@@ -19,7 +19,7 @@ below are proposals unless the text describes current behavior.
 
 ## Release preparation
 
-- [ ] **Install on Windows.** Offer a Windows download and document how to make `hub`
+- [x] **Install on Windows.** Offer a Windows download and document how to make `hub`
   available in PowerShell and Git Bash while keeping an existing hub's data.
 - [ ] **Pass CLI arguments through Make.** Support `make unpark ARGS=--all` and document
   how to pass multiple arguments and when to use the installed CLI directly.
