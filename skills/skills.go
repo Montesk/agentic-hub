@@ -4,6 +4,7 @@ package skills
 
 import (
 	_ "embed" // the skill is part of the binary, so hub skill install needs no source tree
+	"runtime"
 	"strings"
 )
 
@@ -19,7 +20,18 @@ var template string
 // Render returns the skill for one machine: home is the hub's folder, bin is the hub binary.
 // Both are written with forward slashes, which every shell on Windows takes.
 func Render(home, bin string) string {
+	return renderForOS(home, bin, runtime.GOOS)
+}
+
+func renderForOS(home, bin, goos string) string {
+	shell, call := "Unix shell", ""
+	if goos == "windows" {
+		shell, call = "PowerShell", "& "
+	}
+
 	return strings.NewReplacer(
+		"{{SHELL}}", shell,
+		"{{CALL}}", call,
 		"{{HUB_HOME}}", strings.ReplaceAll(home, `\`, "/"),
 		"{{HUB_BIN}}", strings.ReplaceAll(bin, `\`, "/"),
 	).Replace(template)

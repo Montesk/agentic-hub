@@ -3,6 +3,10 @@
 set -eu
 cd /dist
 sha256sum -c checksums.txt
+for windows in hub_windows_amd64.tar.gz hub_windows_arm64.tar.gz; do
+    tar -tzf "$windows" | grep -Fx hub.exe
+    tar -tzf "$windows" | grep -Fx LICENSE
+done
 case "$(uname -m)" in
     x86_64) arch=amd64 ;;
     aarch64) arch=arm64 ;;
@@ -31,10 +35,18 @@ test "$(hub where orbit)" = "$PWD"
 hub skill install --user --agent all
 for dir in .agents .claude; do
     grep -F "\"$HOME/.local/bin/hub\" --home \"$HOME/.agentic-hub\"" "$HOME/$dir/skills/agentic-hub/SKILL.md"
+    if grep -i powershell "$HOME/$dir/skills/agentic-hub/SKILL.md"; then exit 1; fi
 done
 
 hub chat open --id dev --topic release-check -m "Review the release." > "$HOME/opened"
 chat=$(awk '/^opened: / {print $2}' "$HOME/opened")
+hub park --id reviewer --wait 0s | grep -F "news: $chat (message 1)"
+hub unpark --all | grep -F 'finishing work'
+hub parking | grep -F finishing
+hub unpark --all --force | grep -F 'hub session closed'
+hub parking | grep -F 'nobody is parked'
+hub parking --all | grep -F forced
+hub park --id orbit.reviewer --wait 0s | grep -F 'Forced stop'
 hub park --id reviewer --wait 0s | grep -F "news: $chat (message 1)"
 hub ack "$chat" 1 --id reviewer
 hub park --id reviewer --wait 0s | grep -F "no news"

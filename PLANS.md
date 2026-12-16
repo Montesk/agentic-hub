@@ -2,6 +2,9 @@
 
 ## Next
 
+First, fix OpenCode session ID collisions in 0.1.2. Then select two or three features for
+0.2.0 from the [backlog](docs/backlog/tasks.md). See the [release plan](docs/backlog/releases.md).
+
 Measure the cost of waiting as chat histories and the number of active sessions grow.
 
 ## Implemented
@@ -18,6 +21,10 @@ Measure the cost of waiting as chat histories and the number of active sessions 
 - Timed parking across waits and replies (2026-12-14)
 - Standalone hub initialization and skill installation without a checkout (2026-12-15)
 - GitHub Actions checks and tagged macOS and Linux binary releases (2026-12-15)
+- Windows archives and installation checks in PowerShell and Git Bash (2026-12-16)
+- Explicit arguments for Make shortcuts (2026-12-16)
+- Platform-specific shell commands in the installed skill (2026-12-16)
+- Graceful stops, forced cancellation and full session IDs (2026-12-16)
 
 ## Future work
 

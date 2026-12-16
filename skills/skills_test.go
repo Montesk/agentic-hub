@@ -44,3 +44,17 @@ func (t *skillsSuite) TestTheSkillNamesEveryCommandAnAgentNeeds() {
 		t.Contains(template, command)
 	}
 }
+
+func (t *skillsSuite) TestTheInvocationMatchesTheTargetShell() {
+	for _, goos := range []string{"darwin", "linux"} {
+		text := renderForOS("/my hub", "/my bin/hub", goos)
+		t.Contains(text, "\n\"/my bin/hub\" --home \"/my hub\"\n")
+		t.NotContains(text, "PowerShell")
+		t.NotContains(text, "{{")
+	}
+
+	text := renderForOS("C:/my hub", "C:/my bin/hub.exe", "windows")
+	t.Contains(text, "PowerShell")
+	t.Contains(text, "& \"C:/my bin/hub.exe\" --home \"C:/my hub\"")
+	t.NotContains(text, "{{")
+}

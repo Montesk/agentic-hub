@@ -37,12 +37,17 @@ type asked struct {
 // board is the source of the tests: topics, each with the number of its last message. What lies after the place
 // a reader has seen is news to it, whoever the reader is.
 type board struct {
-	last  map[string]int
-	asked []asked
-	err   error
+	last   map[string]int
+	asked  []asked
+	err    error
+	onScan func()
 }
 
 func (b *board) Unseen(reader party.Party, seen map[string]int, since time.Time) ([]News, error) {
+	if b.onScan != nil {
+		b.onScan()
+	}
+
 	copied := map[string]int{}
 	for topic, n := range seen {
 		copied[topic] = n
@@ -472,10 +477,45 @@ func (t *parkingSuite) TestTheSourceIsAskedForTheReaderWithWhatItHasSeen() {
 
 // --- a request to stop waiting
 
+func (t *parkingSuite) TestAStopDuringAScanPrecedesTheNextDelivery() {
+	t.board.last[deploy] = 1
+	t.board.onScan = func() {
+		t.Require().NoError(t.lot.Unpark(e1, "cancelled", true))
+	}
+	out := t.outcome(e1)
+	t.True(out.Forced)
+	t.Empty(out.News)
+	t.Equal([]string{"parked", "unpark: cancelled", "left: unparked"}, t.journal(e1))
+}
+
+func (t *parkingSuite) TestFinishingTracksEachAcknowledgmentWithoutClearingTheStop() {
+	t.board.last[deploy], t.board.last[review] = 2, 1
+	t.wait(e1)
+	t.Require().NoError(t.lot.Unpark(e1, "done", false))
+	t.True(t.spot(e1).Finishing())
+	t.Require().NoError(t.lot.Ack(e1, deploy, 2))
+	t.True(t.spot(e1).Finishing())
+	t.Require().NoError(t.lot.Ack(e1, review, 1))
+	t.False(t.spot(e1).Finishing())
+	t.True(t.outcome(e1).Unparked)
+	t.Nil(t.spot(e1).Stop)
+}
+
+func (t *parkingSuite) TestAForcedStopIsDeliveredOnceAndNeverAcknowledgesNews() {
+	t.board.last[deploy] = 1
+	t.wait(e1)
+	t.Require().NoError(t.lot.Unpark(e1, "done", true))
+	t.False(t.spot(e1).Finishing())
+	t.True(t.spot(e1).Stop.Force)
+	t.True(t.outcome(e1).Forced)
+	t.Nil(t.spot(e1).Stop)
+	t.Equal([]News{{Topic: deploy, First: 1, Last: 1}}, t.wait(e1))
+}
+
 func (t *parkingSuite) TestARequestToStopEndsTheWait() {
 	t.onSleep = func(n int) error {
 		if n == 2 {
-			t.Require().NoError(t.lot.Unpark(e1, "  review complete "))
+			t.Require().NoError(t.lot.Unpark(e1, "  review complete ", false))
 		}
 
 		return nil
@@ -497,7 +537,7 @@ func (t *parkingSuite) TestARequestToStopEndsTheWait() {
 func (t *parkingSuite) TestARequestToAWorkingSessionEndsItsNextWaitAtOnce() {
 	t.board.last[deploy] = 1
 	t.wait(e1)
-	t.Require().NoError(t.lot.Unpark(e1, ""))
+	t.Require().NoError(t.lot.Unpark(e1, "", false))
 	t.Equal(Called, t.spot(e1).State, "a request does not change what the session does")
 
 	t.board.asked = nil
@@ -514,7 +554,7 @@ func (t *parkingSuite) TestARequestToAWorkingSessionEndsItsNextWaitAtOnce() {
 // A request holds until the session answers it. One request ends one wait.
 func (t *parkingSuite) TestARequestIsAnsweredOnce() {
 	t.Require().NoError(t.lot.Park(ticket(e1)))
-	t.Require().NoError(t.lot.Unpark(e1, "enough"))
+	t.Require().NoError(t.lot.Unpark(e1, "enough", false))
 
 	t.True(t.outcome(e1).Unparked)
 
@@ -528,7 +568,7 @@ func (t *parkingSuite) TestARequestIsAnsweredOnce() {
 // A waiter that did not see the request, and left for a reason of its own, has not answered it.
 func (t *parkingSuite) TestARequestOutlivesAWaiterThatDidNotSeeIt() {
 	t.Require().NoError(t.lot.Park(ticket(e1)))
-	t.Require().NoError(t.lot.Unpark(e1, "enough"))
+	t.Require().NoError(t.lot.Unpark(e1, "enough", false))
 	t.Require().NoError(t.lot.Leave(e1, "no news"))
 
 	request, err := t.lot.Asked(e1)
@@ -546,7 +586,7 @@ func (t *parkingSuite) TestARequestOutlivesAWaiterThatDidNotSeeIt() {
 func (t *parkingSuite) TestARequestComesBeforeNews() {
 	t.board.last[deploy] = 1
 	t.Require().NoError(t.lot.Park(ticket(e1)))
-	t.Require().NoError(t.lot.Unpark(e1, ""))
+	t.Require().NoError(t.lot.Unpark(e1, "", false))
 
 	t.True(t.outcome(e1).Unparked)
 	t.Equal([]News{{Topic: deploy, First: 1, Last: 1}}, t.wait(e1), "the news is still there when it parks again")
@@ -558,15 +598,15 @@ func (t *parkingSuite) TestARequestIsNoSignOfLife() {
 	t.now = t.now.Add(DefaultStale + time.Second)
 	t.Equal(Lost, t.spot(e1).State)
 
-	t.Require().NoError(t.lot.Unpark(e1, ""))
+	t.Require().NoError(t.lot.Unpark(e1, "", false))
 
 	t.Equal(Lost, t.spot(e1).State)
 	t.True(t.spot(e1).Alive.Equal(t.now.Add(-DefaultStale - time.Second)))
 }
 
 func (t *parkingSuite) TestOnlyASessionThatParkedCanBeAskedToStop() {
-	t.Require().ErrorContains(t.lot.Unpark(e1, ""), "web-deploy.e1 never parked")
-	t.Require().ErrorContains(t.lot.Unpark(party.Party{Project: "web-deploy", ID: "../x"}, ""), "id")
+	t.Require().ErrorContains(t.lot.Unpark(e1, "", false), "web-deploy.e1 never parked")
+	t.Require().ErrorContains(t.lot.Unpark(party.Party{Project: "web-deploy", ID: "../x"}, "", false), "id")
 	t.NoDirExists(t.lot.Dir, "nothing was written")
 
 	request, err := t.lot.Asked(e1)

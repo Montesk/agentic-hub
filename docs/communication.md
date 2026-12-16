@@ -31,7 +31,9 @@ A message is published in a chat. It is not sent to anybody.
 
 ### Who a session is
 
-The project is the folder the command runs in (`--project <id>` elsewhere). The id is, in this order:
+The hub infers the project from the working folder. You can also specify `--project orbit`
+or use a full session ID such as `--id orbit.dev` from any directory. If you supply both,
+the projects must agree. The hub chooses the ID in this order.
 
 1. `--id <id>`;
 2. the environment variable `HUB_ID`;
@@ -164,12 +166,18 @@ hub unpark                  # your own session
 hub unpark orbit.k3f9q2     # one session, as hub parking shows it
 hub unpark orbit            # every session of a project
 hub unpark --all            # every session; make unpark does the same from a terminal, with no agent
+hub unpark --all --force    # close all hub sessions and signal cancellation
 ```
 
 - A session that waits leaves at its next look, within a few seconds. Its `hub park` ends with `unparked: ...`,
   and its agent does not park again until it is told to.
-- A session that works on news is not waiting. The request waits for it: its next `hub park` ends at once, in
-  the same way.
+- A busy session can finish and post a reply. It remains visible as `finishing` while it
+  has unacknowledged deliveries and is still active. Its next `hub park` ends immediately.
+  The requester can read the reply from the chat even if it has already left.
+- `--force` adds `"force":true` to the stop request and removes the session from active
+  parking immediately. The agent sees a cancellation notice through `hub parking --all`,
+  `hub ack` or its next `hub park`. The hub cannot interrupt an external process.
+  A forced stop can supersede a graceful one. Neither stop acknowledges a message.
 - The request is a line in the journal of the session (`unpark`), written by whoever asks. The session answers
   it by leaving with the reason `unparked`. A request holds until it is answered, so it is not lost when a wait
   ends for another reason at the same moment. One request ends one wait: told to park again, the session parks.
@@ -199,6 +207,9 @@ To the parking a chat is a topic with numbered messages, and nothing more.
 |---|---|
 | `parked` | it waits, and it gave a sign of life within the last minute |
 | `called` | news was handed to it and it works on it |
+| `finishing` | a graceful stop was requested and the session still has unacknowledged deliveries |
+| `stopping` | a stop request is pending confirmation, shown with `--all` |
+| `forced` | the hub session was closed immediately and the agent has yet to confirm, shown with `--all` |
 | `left` | it stopped waiting: the limit passed, it was unparked, or the command was stopped |
 | `lost` | parked but silent for more than a minute, or called and not back for more than two hours: the session was closed or killed |
 

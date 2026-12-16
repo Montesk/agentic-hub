@@ -23,7 +23,7 @@ jobs:
         run: |
           make check
           git diff --exit-code -- go.mod go.sum
-      - name: Build Unix binaries and test a clean installation
+      - name: Build release binaries and test a clean Linux installation
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             make test-dist VERSION="$GITHUB_REF_NAME"
@@ -36,8 +36,23 @@ jobs:
           path: build/dist/
           if-no-files-found: error
 
-  release:
+  windows:
     needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hub-binaries
+          path: build/dist
+      - name: Verify the Windows archive in PowerShell and Git Bash
+        shell: powershell
+        run: ./scripts/test-windows.ps1 -Commit $env:GITHUB_SHA
+
+  release:
+    needs: windows
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     runs-on: ubuntu-latest
     permissions:
@@ -56,5 +71,5 @@ jobs:
           readme="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes \
-            --notes "[Install on macOS or Linux and set up your agents]($readme#install-on-macos-or-linux)" \
+            --notes "[Install on Windows, macOS or Linux and set up your agents]($readme#quick-start)" \
             hub_*.tar.gz checksums.txt

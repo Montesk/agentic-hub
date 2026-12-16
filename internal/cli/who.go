@@ -2,6 +2,8 @@ package cli
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -26,19 +28,34 @@ type whoFlags struct {
 func (f *whoFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.project, "project", "", "your project (default: the project of the folder you are in)")
 	cmd.Flags().StringVar(&f.id, "id", "",
-		"the id of your session after the project (default: HUB_ID, then one made from the session id of your agent tool)")
+		"your session ID, short or project.id (default: HUB_ID, then one derived from your agent tool)")
 }
 
-// party returns the session that runs the command. The project is the flag, or else the project of the folder.
+// party returns the session that runs the command. A qualified ID supplies its own project.
 // The id is the flag, then HUB_ID, then one made from the session id the agent tool put into the environment:
 // so every command of one session speaks as the same party, and the session does not have to remember it.
 func (f *whoFlags) party(d Deps, cfg *config.Loaded) (party.Party, error) {
-	project, err := projectOf(d, cfg, f.project, "project")
+	project := f.project
+	id := firstNonEmpty(f.id, d.Getenv("HUB_ID"))
+
+	if strings.Contains(id, party.Sep) {
+		full, err := party.Parse(id)
+		if err != nil {
+			return party.Party{}, err
+		}
+
+		if project != "" && full.Project != project {
+			return party.Party{}, fmt.Errorf("--project %q conflicts with session %q", project, id)
+		}
+
+		project, id = full.Project, full.ID
+	}
+
+	project, err := projectOf(d, cfg, project, "project")
 	if err != nil {
 		return party.Party{}, err
 	}
 
-	id := firstNonEmpty(f.id, d.Getenv("HUB_ID"))
 	if id == "" {
 		for _, known := range sessionIDsInEnv {
 			if value := d.Getenv(known.env); value != "" {

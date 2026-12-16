@@ -253,7 +253,7 @@ func whoReads(out io.Writer, lot parking.Lot, c chat.Chat, writer party.Party) {
 	var parked []string
 
 	for _, spot := range spots {
-		if spot.State == parking.Parked && spot.Party != writer && c.In(spot.Project) {
+		if spot.State == parking.Parked && spot.Stop == nil && spot.Party != writer && c.In(spot.Project) {
 			parked = append(parked, spot.String())
 		}
 	}

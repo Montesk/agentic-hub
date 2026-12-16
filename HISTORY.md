@@ -1,5 +1,42 @@
 # History
 
+## 2026-12-16 — Session identity follow-up
+
+The next patch, 0.1.2, takes priority over 0.2.0. Two OpenCode sessions using the same full
+ID share a journal. The investigation covers identity detection, the fallback instructions
+in the skill and how to report a second active wait.
+
+## 2026-12-16 — Graceful stops and cancellation
+
+A delivered request may still need a reply. A graceful stop keeps those sessions visible as
+`finishing` until their outstanding deliveries are acknowledged or the session leaves.
+`--force` records cancellation and closes active parking immediately. The journal keeps the
+stop request independent of message acknowledgment so unfinished work can be recovered.
+A full session ID now supplies the project, with explicit conflicts rejected before any write.
+
+## 2026-12-16 — Platform-specific skills
+
+The skill renderer uses the binary's target operating system to choose the shell example.
+PowerShell needs the call operator before a quoted executable. Unix shells run the quoted
+path directly.
+
+## 2026-12-16 — Make arguments
+
+The CLI shortcuts accept a complete argument list through `ARGS`. Explicit arguments replace
+the defaults so targeting one session never adds an implicit `--all`. Tests substitute `echo`
+for the binary to check each command without touching a user's hub.
+
+## 2026-12-16 — Windows installation
+
+Release archives now include Windows AMD64 and ARM64 builds. The archive layout uses the same
+tar and checksum tools across platforms. A Windows job checks the AMD64 artifact in a temporary
+user profile with PowerShell and Git Bash before publication.
+
+## 2026-12-16 — Release planning
+
+The release plan and backlog live in `docs/backlog/` so requests and proposed versions can be
+reviewed alongside the code. The plan separates release preparation from the two candidate fixes.
+
 ## 2026-12-15 — CI and Unix release archives
 
 GitHub Actions runs the existing lint and race checks, cross-compiles four Unix binaries and tests
