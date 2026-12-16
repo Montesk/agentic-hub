@@ -302,6 +302,26 @@ a release locally. On Windows, follow it with
 `make` runs its recipes in the bash of Git on Windows, so the commands work from PowerShell, cmd, the IDE terminal
 and Git Bash. Set `GO=` to override the Go executable.
 
+For daily use, run the installed CLI directly, for example `hub unpark --all`. The Make
+shortcuts build and run the current checkout. Make parses bare options itself, so pass hub
+options in `ARGS`. Quote the entire assignment when it contains spaces.
+
+```sh
+make unpark                              # defaults to --all
+make unpark ARGS=--all
+make unpark WHO=orbit.dev
+make unpark "ARGS=--project orbit --id dev"
+make parking ARGS=--all
+make chats "ARGS=--for orbit"
+make skill-install "ARGS=--user --agent all"
+```
+
+For `doctor`, `projects`, `chats`, `parking`, `unpark`, `secrets`, `skill` and `skill-install`,
+`ARGS` supplies the complete argument list after the subcommand. It replaces defaults and
+shortcut variables such as `WHO` and `AGENT`. Make runs this text through a shell. Use the
+CLI directly for arguments containing shell metacharacters or complex quoting.
+For a preview without running the command, use `make -n unpark ARGS=--all`.
+
 | Command | What |
 |---|---|
 | `make check` | the iteration, between two features and before every commit: `tidy`, `gen`, `lint`, `test` |
@@ -309,7 +329,7 @@ and Git Bash. Set `GO=` to override the Go executable.
 | `make gen` | `go generate ./...` |
 | `make lint` | golangci-lint in its pinned Docker image |
 | `make lint-fix` | the same, and it repairs what it can: empty lines, formatting |
-| `make test` | `go test -race ./...` in the same image |
+| `make test` | `go test -race ./...` in the same image, then check Make argument forwarding with a stand-in CLI |
 | `make test-host` | `go test ./...` locally without Docker or `-race` |
 | `make build` | `build/go/hub`, with the version and the commit in it |
 | `make dist` | Cross-compile macOS, Linux and Windows binaries for AMD64 and ARM64 and write archives and SHA-256 checksums to `build/dist/` |

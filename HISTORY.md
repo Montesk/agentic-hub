@@ -1,5 +1,11 @@
 # History
 
+## 2026-12-16 — Make arguments
+
+The CLI shortcuts accept a complete argument list through `ARGS`. Explicit arguments replace
+the defaults so targeting one session never adds an implicit `--all`. Tests substitute `echo`
+for the binary to check each command without touching a user's hub.
+
 ## 2026-12-16 — Windows installation
 
 Release archives now include Windows AMD64 and ARM64 builds. The archive layout uses the same

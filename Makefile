@@ -14,6 +14,9 @@ endif
 
 PKG := github.com/Montesk/agentic-hub
 HUB := build/go/hub$(EXE)
+# Explicit ARGS replaces the whole argument list, including unpark's default --all.
+# Ignore unrelated ARGS inherited from the parent shell.
+hub_args = $(if $(filter command,$(origin ARGS)),$(value ARGS),$(1))
 # Set GO to select a toolchain. On Windows, also check the versioned SDKs in the user profile.
 GO  ?= $(or $(lastword $(sort $(wildcard $(subst \,/,$(USERPROFILE))/go/go*/bin/go.exe))),go)
 # The pinned linter image contains Go and the C compiler used by the race detector.
@@ -36,6 +39,7 @@ help:
 	$(info make test                        - go test -race ./..., in the same image)
 	$(info make test-host                   - go test ./... locally without Docker or -race)
 	$(info --- the tool)
+	$(info For CLI targets below, ARGS='...' replaces all shortcut arguments, e.g. make unpark ARGS=--all)
 	$(info make build                       - $(HUB), with the version and the commit in it)
 	$(info make dist                        - macOS, Linux and Windows archives and SHA-256 checksums in build/dist)
 	$(info make test-dist                   - build the archives and test a standalone Linux install in Docker)
@@ -71,6 +75,7 @@ lint-fix:
 
 test:
 	$(GO_DOCKER) "cd /src && go test -race -count=1 ./..."
+	$(SHELL) scripts/test-make.sh "$(MAKE)"
 
 test-host:
 	"$(GO)" test -count=1 ./...
@@ -102,25 +107,25 @@ test-dist: dist
 		alpine:3.24 sh -eu -s -- "$(VERSION)" "$(COMMIT)" < scripts/test-dist.sh
 
 doctor: build
-	$(HUB) check
+	$(HUB) check $(call hub_args)
 
 projects: build
-	$(HUB) projects
+	$(HUB) projects $(call hub_args)
 
 chats: build
-	$(HUB) chat list $(if $(FOR),--for $(FOR))
+	$(HUB) chat list $(call hub_args,$(if $(FOR),--for $(FOR)))
 
 parking: build
-	$(HUB) parking $(if $(ALL),--all)
+	$(HUB) parking $(call hub_args,$(if $(ALL),--all))
 
 unpark: build
-	$(HUB) unpark $(if $(WHO),$(WHO),--all)
+	$(HUB) unpark $(call hub_args,$(or $(WHO),--all))
 
 secrets: build
-	$(HUB) secret list
+	$(HUB) secret list $(call hub_args)
 
 skill: build
-	$(HUB) skill show
+	$(HUB) skill show $(call hub_args)
 
 skill-install: build
-	$(HUB) skill install $(if $(PROJECT),--project $(PROJECT),--user) $(if $(AGENT),--agent "$(AGENT)")
+	$(HUB) skill install $(call hub_args,$(if $(PROJECT),--project $(PROJECT),--user) $(if $(AGENT),--agent "$(AGENT)"))

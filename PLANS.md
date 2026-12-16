@@ -22,6 +22,7 @@ Measure the cost of waiting as chat histories and the number of active sessions 
 - Standalone hub initialization and skill installation without a checkout (2026-12-15)
 - GitHub Actions checks and tagged macOS and Linux binary releases (2026-12-15)
 - Windows archives and installation checks in PowerShell and Git Bash (2026-12-16)
+- Explicit arguments for Make shortcuts (2026-12-16)
 
 ## Future work
 
