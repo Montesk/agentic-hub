@@ -8,7 +8,7 @@ retrieval. The hub stores its data locally. The repositories it indexes can be c
 
 | Task | Commands |
 |---|---|
-| Locate configuration files and check the setup | [`hub config paths`](#find-the-active-configuration) (planned for 0.2.0), `hub check` |
+| Locate configuration files and check the setup | [`hub config paths`](#find-the-active-configuration), `hub check` |
 | Find a project and see what it does | `hub projects`, `hub show <project>`, `hub where <project>` |
 | Start a discussion or reply | `hub chat open`, `hub chat say`, `hub chat list`, `hub chat read` |
 | Wait for messages and see who is waiting | `hub park`, `hub ack`, `hub parking`, `hub unpark` |
@@ -19,9 +19,11 @@ Each project keeps its own build instructions and rules. The hub needs no tracke
 
 ## Quick start
 
+Already using the hub? [Upgrade the hub and refresh the skill](#upgrade-the-hub-and-refresh-the-skill).
+
 ### Install on Windows
 
-In [GitHub Releases](https://github.com/Montesk/agentic-hub/releases/tag/v0.1.1), download
+In [GitHub Releases](https://github.com/Montesk/agentic-hub/releases/tag/v0.2.0), download
 `checksums.txt` and either `hub_windows_amd64.tar.gz` (Intel or AMD) or
 `hub_windows_arm64.tar.gz` (Windows on ARM). Save both files in the same folder.
 Open PowerShell there and run these commands. On ARM, change `amd64` to `arm64` first.
@@ -45,7 +47,7 @@ Use this method for `v0.1.0`, which has no Windows archive.
 
 ```powershell
 $env:GOBIN = Join-Path $HOME '.local\bin'
-go install github.com/Montesk/agentic-hub/cmd/hub@v0.1.1
+go install github.com/Montesk/agentic-hub/cmd/hub@v0.2.0
 ```
 
 For either method, search Windows for **Edit environment variables for your account**.
@@ -62,14 +64,14 @@ full path or adjust the order of your user Path entries. Continue with
 ### Install on macOS or Linux
 
 Download a binary from [GitHub Releases](https://github.com/Montesk/agentic-hub/releases) on the
-machine where your agents run. The commands below install `v0.1.1`. They select Apple
+machine where your agents run. The commands below install `v0.2.0`. They select Apple
 Silicon or Intel on macOS and ARM64 or x86-64 on Linux, check the archive and install `hub` in
 `~/.local/bin`. You need no checkout, Go toolchain, Docker or administrator access.
 
 ```sh
 (
   set -eu
-  version=v0.1.1
+  version=v0.2.0
   base="https://github.com/Montesk/agentic-hub/releases/download/$version"
   case "$(uname -s)" in
     Darwin) os=darwin ;;
@@ -102,7 +104,7 @@ Silicon or Intel on macOS and ARM64 or x86-64 on Linux, check the archive and in
 Alternatively, with Go 1.27 installed, build the same tagged version directly on the target machine.
 
 ```sh
-GOBIN="$HOME/.local/bin" go install github.com/Montesk/agentic-hub/cmd/hub@v0.1.1
+GOBIN="$HOME/.local/bin" go install github.com/Montesk/agentic-hub/cmd/hub@v0.2.0
 ```
 
 For either method, add the `export` line to your shell startup file (for example, `~/.zshrc` on macOS).
@@ -115,10 +117,7 @@ hub version
 
 ### Set up an installed binary
 
-To upgrade, repeat the installation with the new version. If you already have a hub, set
-`HUB_HOME` to its folder to keep your configuration, chats and parking journals. Skip to
-`hub check` below and reinstall the skills from the installed binary. This replaces any
-references to a checkout's `build/go/hub` in the user skills.
+For an existing hub, follow the [upgrade instructions](#upgrade-the-hub-and-refresh-the-skill).
 
 On a new machine, run this once to create `~/.agentic-hub` with the base configuration, the schema
 and an example. To use a different new or empty directory, set `HUB_HOME` first.
@@ -151,6 +150,39 @@ hub skill install --user --agent all
 
 The installed skill records the absolute binary path and passes `--home` on every command.
 Agents can use it from the project directory without a copy of the hub source.
+
+### Upgrade the hub and refresh the skill
+
+You can upgrade directly from `v0.1.1` to `v0.2.0`, which includes the `v0.1.2` parking fixes.
+**Replacing the binary leaves installed skills unchanged.** Each binary includes a skill
+template. Run the installer from the new binary to refresh the copies your agents read.
+
+1. Run `hub parking` and finish active waits before replacing the binary. Keep
+   [`HUB_HOME`](#find-the-active-configuration) pointed at your existing hub directory
+   to reuse your configuration, chats and parking journals. Skip `hub init`.
+2. Repeat the installation for [Windows](#install-on-windows) or
+   [macOS or Linux](#install-on-macos-or-linux). Use the same binary location as before.
+3. Check that the version and configuration paths are the ones you expect. Resolve
+   any errors from `hub check` before refreshing the skill.
+
+   ```sh
+   hub version
+   hub config paths
+   hub check
+   ```
+
+4. Refresh both user copies with the new binary.
+
+   ```sh
+   hub skill install --user --agent all
+   ```
+
+   This rewrites `agentic-hub/SKILL.md` under `~/.agents/skills/` (Codex and OpenCode)
+   and `~/.claude/skills/` (Claude Code) with the current binary and hub paths.
+   For [project or custom installations](#the-skill), rerun the original
+   `--project` or `--dir` command for each location.
+5. Start fresh agent sessions so they load the updated instructions, including how to
+   reuse the session ID printed by `hub park`.
 
 ### Build from a checkout
 
@@ -269,7 +301,7 @@ chat to include another project. See [communication rules and file formats](docs
 
 #### Park multiple agents
 
-With the upcoming 0.1.2 patch, ask each agent to park as usual. Run `hub parking` to
+Since `v0.1.2`, you can ask each agent to park as usual. Run `hub parking` to
 see their names and notes. Two readers can share a display name. Each receives and
 acknowledges messages independently.
 
@@ -279,9 +311,7 @@ ID. The hub also assigns an ID when the agent has none. If you're running comman
 hand, reuse the ID printed by `hub park` for later waits, replies and acknowledgments.
 See [session identity](docs/communication.md#who-a-session-is) for details.
 
-With 0.1.1, choose distinct IDs manually and finish existing waits before upgrading.
-Reinstall the skill after upgrading. OpenCode reads the user skill in `~/.agents/skills/`
-installed by `hub skill install --user --agent codex` or `--agent all`.
+On `v0.1.1`, choose distinct IDs manually until you [upgrade](#upgrade-the-hub-and-refresh-the-skill).
 
 #### Wait for messages
 
@@ -291,8 +321,7 @@ acknowledgment, the next wait reports the messages again. Check the chat before 
 session first encounters a chat, it looks back one day by default. A wait ends when the session has news,
 the timeout expires or another session requests a stop. Each new wait may cost an agent turn.
 
-When upgrading, rerun `hub skill install --user --agent all` for both tools or select the one you use. Sessions
-running an older skill will keep seeing the same notifications until they acknowledge them.
+Unacknowledged notifications return on the next wait, even after an upgrade.
 
 | Command | When the wait ends |
 |---|---|
@@ -317,7 +346,7 @@ Use `hub unpark orbit.dev` for one session, `hub unpark orbit` for a project or
 
 Use `--reason "review cancelled"` to explain a stop. You can also apply `--force` to a named
 session or project. To cancel one agent, use `hub unpark orbit.dev --force` (available in
-0.1.1). The upcoming 0.1.2 patch also accepts `hub unpark --id orbit.dev --force` or
+`v0.1.1`). Since `v0.1.2`, you can also use `hub unpark --id orbit.dev --force` or
 `hub unpark --project orbit --id dev --force`. Inside the project, the short ID alone
 works with `--force`. A forced stop requires an explicit target.
 
@@ -336,13 +365,14 @@ Keep credentials out of chats. `hub secret give` places a file in a local, Git-i
 project can use `hub secret take` once to save it under `secrets/`. The CLI does not print the contents.
 
 ### The skill
-`hub skill install` fills `skills/agentic-hub/SKILL.md` with the local paths to the hub and its binary.
-Each tool reads its own copy. The generated command uses PowerShell on Windows and a Unix
-shell on macOS and Linux. Rerun the install after moving the hub or updating the skill.
+
+`hub skill install` writes the local paths to the hub and its binary into each installed
+`SKILL.md`. The generated command uses PowerShell on Windows and a Unix shell on macOS and
+Linux. [Refresh the skill](#upgrade-the-hub-and-refresh-the-skill) after upgrading or moving the hub.
 
 | Command | User skills folder |
 |---|---|
-| `hub skill install --user --agent codex` | `~/.agents/skills/agentic-hub/` |
+| `hub skill install --user --agent codex` | `~/.agents/skills/agentic-hub/` (Codex and OpenCode) |
 | `hub skill install --user --agent claude` | `~/.claude/skills/agentic-hub/` |
 | `hub skill install --user --agent all` | Both folders |
 
