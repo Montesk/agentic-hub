@@ -194,6 +194,28 @@ func (t *cliSuite) TestInitUsesExplicitHomeBeforeEnvironmentAndPreservesDiscover
 	t.Contains(t.ok("projects"), "orbit", "the binary's own checkout still wins")
 }
 
+func (t *cliSuite) TestConfigPathsShowsOnlyTheSelectedFilesEvenWhenAProjectNeedsFixing() {
+	t.env["HUB_ENV"] = "work"
+	t.local("config.hub.work.json", map[string]config.Project{"orbit": {Path: "apps/orbit"}})
+
+	out := t.ok("config", "paths")
+	base := filepath.Join(t.home, config.BaseFile)
+	local := filepath.Join(t.home, "config.hub.work.json")
+	t.Equal("base:   "+base+"\nlocal:  "+local+"\n", out)
+}
+
+func (t *cliSuite) TestConfigPathsHonorsBothOverridesAndLeavesAMissingLocalFileAlone() {
+	other := filepath.Join(t.userDir, "other hub")
+	t.write(filepath.Join(other, config.BaseFile), baseJSON)
+	t.env["HUB_ENV"] = "work"
+
+	out := t.ok("config", "paths", "--home", other, "--env", "test")
+	local := filepath.Join(other, "config.hub.test.json")
+	t.Contains(out, filepath.Join(other, config.BaseFile))
+	t.Contains(out, local+" (missing)")
+	t.NoFileExists(local)
+}
+
 func (t *cliSuite) TestCheckPassesAndSaysWhatIsWorthKnowing() {
 	out := t.ok("check")
 

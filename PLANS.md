@@ -2,8 +2,9 @@
 
 ## Next
 
-Review and release 0.1.2 before selecting two or three features for 0.2.0 from the
-[backlog](docs/backlog/tasks.md). See the [release plan](docs/backlog/releases.md).
+Release 0.1.2 from the reviewed merge on master. For 0.2.0, start with configuration
+paths and select the remaining features from the [backlog](docs/backlog/tasks.md).
+See the [release plan](docs/backlog/releases.md).
 
 Measure the cost of waiting as chat histories and the number of active sessions grow.
 
@@ -28,6 +29,7 @@ Measure the cost of waiting as chat histories and the number of active sessions 
 - Force a stop by short or full session ID (0.1.2, 2026-12-16)
 - Check release tags against master's first-parent history (2026-12-16)
 - OpenCode session identities and duplicate wait protection (0.1.2, 2026-12-16)
+- Show the active configuration files with `hub config paths` (0.2.0, 2026-12-16)
 
 ## Future work
 
