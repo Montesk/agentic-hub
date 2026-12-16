@@ -1,5 +1,10 @@
 # History
 
+## 2026-12-16 — Release planning
+
+The release plan and backlog live in `docs/backlog/` so requests and proposed versions can be
+reviewed alongside the code. The plan separates release preparation from the two candidate fixes.
+
 ## 2026-12-15 — CI and Unix release archives
 
 GitHub Actions runs the existing lint and race checks, cross-compiles four Unix binaries and tests

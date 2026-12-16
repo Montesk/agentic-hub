@@ -280,6 +280,7 @@ and Git Bash. Set `GO=` to override the Go executable.
 | `make help` | this list |
 
 ## Further reading
+* [Release plan](docs/backlog/releases.md) and [backlog](docs/backlog/tasks.md)
 * [docs/communication.md](docs/communication.md): chats, the parking, secrets
 * [AGENTS.md](AGENTS.md): the rules for agents that work on the hub itself
 * [docs/tasks/analyze/hub-first-review/result.md](docs/tasks/analyze/hub-first-review/result.md): initial design and storage tradeoffs

@@ -2,6 +2,9 @@
 
 ## Next
 
+Review the [release plan](docs/backlog/releases.md) and [backlog](docs/backlog/tasks.md)
+for the 0.1.1 fixes and 0.2.0 feature selection.
+
 Measure the cost of waiting as chat histories and the number of active sessions grow.
 
 ## Implemented
