@@ -1,5 +1,11 @@
 # History
 
+## 2026-12-16 — Forced stops by ID
+
+With `--force`, an explicit `--id` identifies the target of a cancellation. The same
+session can be selected by its full name or a short ID within a project. Routing these
+commands through the named stop path preserves the notice for the agent to confirm.
+
 ## 2026-12-16 — Session identity follow-up
 
 The next patch, 0.1.2, takes priority over 0.2.0. Two OpenCode sessions using the same full

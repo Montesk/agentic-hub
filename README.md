@@ -269,8 +269,13 @@ Use `hub unpark orbit.dev` for one session, `hub unpark orbit` for a project or
 | `hub parking --all` | Show pending stops (`stopping` or `forced`) and sessions that have left, alongside active sessions. |
 
 Use `--reason "review cancelled"` to explain a stop. You can also apply `--force` to a named
-session or project. It signals cancellation through the hub. An agent running another tool
-receives the notice when it checks its parking status, acknowledges a delivery or parks again.
+session or project. To cancel one agent, use `hub unpark orbit.dev --force` (available in
+0.1.1). The upcoming 0.1.2 patch also accepts `hub unpark --id orbit.dev --force` or
+`hub unpark --project orbit --id dev --force`. Inside the project, the short ID alone
+works with `--force`. A forced stop requires an explicit target.
+
+An agent running another tool receives the notice when it checks its parking status,
+acknowledges a delivery or parks again.
 The hub cannot terminate that process. Both modes preserve unacknowledged messages.
 
 If the requester has already left, a reply stays in the chat. Use `hub chat read <chat>`
@@ -328,6 +333,7 @@ options in `ARGS`. Quote the entire assignment when it contains spaces.
 make unpark                              # defaults to --all
 make unpark ARGS=--all
 make unpark "ARGS=--all --force"         # cancel outstanding requests
+make unpark "ARGS=--id orbit.dev --force"  # cancel one session
 make unpark WHO=orbit.dev
 make unpark "ARGS=--project orbit --id dev"
 make parking ARGS=--all

@@ -164,6 +164,8 @@ is unparked.
 ```
 hub unpark                  # your own session
 hub unpark orbit.k3f9q2     # one session, as hub parking shows it
+hub unpark --id orbit.k3f9q2 --force   # cancel that session from any folder
+hub unpark --project orbit --id k3f9q2 --force   # the same with a short ID
 hub unpark orbit            # every session of a project
 hub unpark --all            # every session; make unpark does the same from a terminal, with no agent
 hub unpark --all --force    # close all hub sessions and signal cancellation
@@ -182,8 +184,9 @@ hub unpark --all --force    # close all hub sessions and signal cancellation
   it by leaving with the reason `unparked`. A request holds until it is answered, so it is not lost when a wait
   ends for another reason at the same moment. One request ends one wait: told to park again, the session parks.
 - A request is not a sign of life of the session: the time of its journal stays what it was.
-- `unpark` without a name is for the session that runs it. With a name or `--all` it needs no session, so the
-  user can run it directly.
+- Without `--force`, `hub unpark --id orbit.dev` confirms that session's own departure.
+  With `--force`, it sends a cancellation to that session. The agent confirms receipt
+  separately. Choose one target form per command, such as `--id`, a positional name or `--all`.
 
 ```
 parking/<project>/<id>.jsonl        the journal of one session: one JSON line per event

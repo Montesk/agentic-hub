@@ -11,6 +11,8 @@ below are proposals unless the text describes current behavior.
   work from those that have stopped waiting. `hub unpark --all --force` closes hub sessions
   immediately and signals cancellation. `--id` accepts both `abc123` and `orbit.abc123`.
   See [stop waiting](../../README.md#stop-waiting).
+- [x] **Cancel one session by ID (0.1.2).** Accept `--force` with either a full
+  `--id` or a short ID and its project. Preserve the stop notice for the targeted agent.
 - [ ] **Prevent session ID collisions in OpenCode (0.1.2).** Two OpenCode sessions parked
   in the same project using the same ID. The second appeared to replace the first, and the
   user had to inspect debug output to understand why. Sessions with the same full ID share

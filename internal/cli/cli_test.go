@@ -830,7 +830,7 @@ func (t *cliSuite) TestFullIDsSelectOneProjectAndConflictsFailBeforeStoppingAnyo
 	t.Contains(t.fails("unpark", "--project", "orbit", "--id", "web-deploy.e1"), "conflicts")
 	t.Contains(t.fails("unpark", "--id", "unknown.e1"), "no project")
 	t.Contains(t.fails("unpark", "--id", "orbit.e1.more"), "id")
-	t.Contains(t.fails("unpark", "--all", "--id", "orbit.e1"), "own session")
+	t.Contains(t.fails("unpark", "--all", "--id", "orbit.e1"), "one target form")
 	t.Contains(t.fails("unpark", "--force"), "requires")
 	t.Contains(t.ok("unpark", "web-deploy.e1", "--force"), "hub session closed")
 	t.Contains(t.ok("ack", deployChat, "1", "--id", "web-deploy.e1"), "Forced stop")
@@ -846,6 +846,48 @@ func (t *cliSuite) TestAnAcknowledgedSessionDoesNotRemainInActiveParking() {
 	t.Contains(t.ok("unpark", "--all"), "no outstanding notifications")
 	t.Equal("nobody is parked\n", t.ok("parking"))
 	t.Contains(t.ok("park", "--id", "web-deploy.e1"), "unparked:")
+}
+
+func (t *cliSuite) TestForceByFullIDOnlyCancelsTheNamedFinishingSession() {
+	t.ask()
+	t.ok("park", "--id", "orbit.dev")
+	t.ok("park", "--id", "web-deploy.dev")
+	t.ok("unpark", "web-deploy.dev")
+	out := t.ok("unpark", "--force", "--id", "web-deploy.dev", "--reason", "review cancelled")
+	t.Contains(out, "web-deploy.dev: stop requested, hub session closed")
+	t.NotContains(out, "orbit.dev")
+	t.Regexp(`orbit\.dev\s+called`, t.ok("parking"))
+	t.Regexp(`web-deploy\.dev\s+forced`, t.ok("parking", "--all"))
+	out = t.ok("park", "--id", "web-deploy.dev")
+	t.Contains(out, "review cancelled")
+	t.Contains(out, "Forced stop")
+	t.Contains(t.ok("park", "--id", "web-deploy.dev", "--wait", "0s"), "news: "+deployChat)
+}
+
+func (t *cliSuite) TestForceByShortIDReachesTheRunningWaitInTheSelectedProject() {
+	t.cwd = t.orbit()
+	t.onSleep = func(n int) {
+		if n == 1 {
+			t.Contains(t.ok("unpark", "--project", "web-deploy", "--id", "dev", "--force"), "hub session closed")
+		}
+	}
+	t.Contains(t.ok("park", "--id", "web-deploy.dev"), "Forced stop")
+	t.Equal(1, t.sleeps)
+	t.ask()
+	t.ok("park", "--id", "orbit.dev")
+	t.Contains(t.ok("unpark", "--id", "dev", "--force"), "orbit.dev: stop requested")
+}
+
+func (t *cliSuite) TestForceRejectsConflictingOrImplicitSessionTargets() {
+	t.cwd = t.orbit()
+	t.env["HUB_ID"] = "dev"
+	t.ask()
+	t.ok("park")
+	t.Contains(t.fails("unpark", "--force"), "requires")
+	t.Contains(t.fails("unpark", "--force", "--all", "--id", "orbit.dev"), "--id")
+	t.Contains(t.fails("unpark", "--force", "orbit", "--id", "dev"), "--id")
+	t.Contains(t.fails("unpark", "--force", "--project", "web-deploy", "--id", "orbit.dev"), "conflicts")
+	t.Regexp(`orbit\.dev\s+called`, t.ok("parking"))
 }
 
 func (t *cliSuite) TestForceNotifiesAWaitingSessionAndLeavesNewMessagesUnread() {
