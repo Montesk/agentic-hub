@@ -1,5 +1,11 @@
 # History
 
+## 2026-12-16 — Release tags after merge
+
+Tag builds fetch the full history and verify that the commit is on the first-parent line
+of `master`. A branch tip can be an ancestor of a merge without being the reviewed merge
+commit. The first-parent check also allows a release to finish if master advances during CI.
+
 ## 2026-12-16 — Forced stops by ID
 
 With `--force`, an explicit `--id` identifies the target of a cancellation. The same

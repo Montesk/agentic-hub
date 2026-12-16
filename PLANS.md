@@ -26,6 +26,7 @@ Measure the cost of waiting as chat histories and the number of active sessions 
 - Platform-specific shell commands in the installed skill (2026-12-16)
 - Graceful stops, forced cancellation and full session IDs (2026-12-16)
 - Force a stop by short or full session ID (0.1.2, 2026-12-16)
+- Check release tags against master's first-parent history (2026-12-16)
 
 ## Future work
 
